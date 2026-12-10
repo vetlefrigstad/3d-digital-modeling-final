@@ -46,6 +46,7 @@ FEATURE_SETS = {
     "c": list(ALL_FEATURES),
 }
 NAMING_FEATURES = [
+    "linearity",
     "planarity",
     "scattering",
     "omnivariance",
@@ -54,6 +55,9 @@ NAMING_FEATURES = [
     "z_range",
     "density_ratio",
 ]
+# Saved with the voxel cache but never used to cluster or to name a cluster.
+RAW_HEIGHT_FEATURE = "h_rel_raw"
+SAVED_FEATURES = ALL_FEATURES + [RAW_HEIGHT_FEATURE]
 LOG_FEATURES = {"sum_eigen", "omnivariance", "residual"}
 EPS = 1e-12
 
@@ -128,8 +132,56 @@ def _ball(radius_cells: int) -> np.ndarray:
     return (xx * xx + yy * yy + zz * zz) <= radius_cells * radius_cells
 
 
-def neighbourhood_features(x, y, z, centroids, raster_m: float, height_radius_m: float, cylinder_radius_m: float):
-    """Sample h_rel, z-range and the density ratio at each voxel centroid."""
+def _finite_median_3x3(grid: np.ndarray) -> np.ndarray:
+    """Median of the finite cells in each 3×3 neighbourhood. Empty cells stay NaN."""
+    shifts = []
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            shifted = np.roll(grid, (dy, dx), axis=(0, 1))
+            if dy > 0:
+                shifted[:dy, :] = np.inf
+            elif dy < 0:
+                shifted[dy:, :] = np.inf
+            if dx > 0:
+                shifted[:, :dx] = np.inf
+            elif dx < 0:
+                shifted[:, dx:] = np.inf
+            shifts.append(shifted)
+    stacked = np.stack(shifts, axis=0)
+    stack = np.where(np.isfinite(stacked), stacked, np.nan)
+    with np.errstate(invalid="ignore"):
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            return np.nanmedian(stack, axis=0)
+
+
+def despike_low_cells(zmin_grid: np.ndarray, gap_m: float) -> tuple[np.ndarray, int]:
+    """Replace a cell by the 3×3 median when it sits more than gap_m below that median.
+
+    Scattered returns down to the tile minimum otherwise win the 40 m minimum
+    and lift every terrain voxel several metres above the street.
+    """
+    finite = np.isfinite(zmin_grid)
+    median = _finite_median_3x3(zmin_grid)
+    low = finite & np.isfinite(median) & (zmin_grid < median - float(gap_m))
+    cleaned = np.array(zmin_grid, copy=True)
+    cleaned[low] = median[low]
+    return cleaned, int(low.sum())
+
+
+def neighbourhood_features(
+    x,
+    y,
+    z,
+    centroids,
+    raster_m: float,
+    height_radius_m: float,
+    cylinder_radius_m: float,
+    outlier_gap_m: float = 1.5,
+):
+    """Sample robust h_rel, the unfiltered h_rel, z-range and the density ratio."""
     raster = float(raster_m)
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
@@ -154,22 +206,32 @@ def neighbourhood_features(x, y, z, centroids, raster_m: float, height_radius_m:
 
     height_cells = max(int(round(float(height_radius_m) / raster)), 1)
     cyl_cells = max(int(round(float(cylinder_radius_m) / raster)), 1)
+    cleaned, n_replaced = despike_low_cells(zmin_grid, outlier_gap_m)
     log.info(
-        "Neighbourhood raster %d x %d x %d, height radius %d cells, cylinder radius %d cells",
+        "Neighbourhood raster %d x %d x %d, height radius %d cells, cylinder radius %d cells, "
+        "replaced %d low cells more than %.1f m below the 3x3 median",
         nz,
         ny,
         nx,
         height_cells,
         cyl_cells,
+        n_replaced,
+        float(outlier_gap_m),
     )
-    ground = ndimage.minimum_filter(
+    ground_raw = ndimage.minimum_filter(
         zmin_grid,
         footprint=_disk(height_cells),
         mode="constant",
         cval=np.inf,
     )
+    ground = ndimage.minimum_filter(
+        cleaned,
+        footprint=_disk(height_cells),
+        mode="constant",
+        cval=np.inf,
+    )
     near_min = ndimage.minimum_filter(
-        zmin_grid,
+        cleaned,
         footprint=_disk(cyl_cells),
         mode="constant",
         cval=np.inf,
@@ -202,13 +264,21 @@ def neighbourhood_features(x, y, z, centroids, raster_m: float, height_radius_m:
     jz = np.clip(np.floor((cz - zmin) / raster).astype(np.int64), 0, nz - 1)
     h_rel = cz - ground[jy, jx]
     h_rel[~np.isfinite(h_rel)] = 0.0
+    h_rel_raw = cz - ground_raw[jy, jx]
+    h_rel_raw[~np.isfinite(h_rel_raw)] = 0.0
     z_range = near_max[jy, jx] - near_min[jy, jx]
     z_range[~np.isfinite(z_range)] = 0.0
     z_range = np.maximum(z_range, 0.0)
     n_cyl = cylinder[jy, jx].astype(np.float64)
     n_sph = sphere[jz, jy, jx].astype(np.float64)
     ratio = np.divide(n_sph, n_cyl, out=np.zeros_like(n_sph), where=n_cyl > 0)
-    return h_rel.astype(np.float64), z_range.astype(np.float64), ratio.astype(np.float64)
+    return (
+        h_rel.astype(np.float64),
+        h_rel_raw.astype(np.float64),
+        z_range.astype(np.float64),
+        ratio.astype(np.float64),
+        n_replaced,
+    )
 
 
 def compute_features(cloud: dict, voxels: dict, cfg: dict) -> dict[str, np.ndarray]:
@@ -218,7 +288,7 @@ def compute_features(cloud: dict, voxels: dict, cfg: dict) -> dict[str, np.ndarr
     # eigh on every occupied voxel; rows with too few points are discarded below.
     evals, evecs = np.linalg.eigh(cov)
     raw = eigen_quantities(evals, evecs)
-    h_rel, z_range, ratio = neighbourhood_features(
+    h_rel, h_rel_raw, z_range, ratio, n_replaced = neighbourhood_features(
         cloud["x"],
         cloud["y"],
         cloud["z"],
@@ -226,10 +296,13 @@ def compute_features(cloud: dict, voxels: dict, cfg: dict) -> dict[str, np.ndarr
         float(cfg["neighbourhood"]["raster_m"]),
         float(cfg["neighbourhood"]["height_radius_m"]),
         float(cfg["neighbourhood"]["cylinder_radius_m"]),
+        float(cfg["neighbourhood"].get("outlier_gap_m", 1.5)),
     )
     raw["h_rel"] = h_rel
+    raw["h_rel_raw"] = h_rel_raw
     raw["z_range"] = z_range
     raw["density_ratio"] = ratio
+    voxels["n_low_outliers"] = int(n_replaced)
 
     labels = cloud["labels"]
     inverse = voxels["inverse"]
@@ -255,8 +328,102 @@ def compute_features(cloud: dict, voxels: dict, cfg: dict) -> dict[str, np.ndarr
     raw["exg"] = exg
 
     features = {}
-    for name in ALL_FEATURES:
+    for name in SAVED_FEATURES:
         column = np.asarray(raw[name], dtype=np.float64).copy()
         column[~valid] = np.nan
         features[name] = column
+    return features
+
+
+def _moments(x, y, z, inverse: np.ndarray, n_vox: int) -> np.ndarray:
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    z = np.asarray(z, dtype=np.float64)
+    count = np.bincount(inverse, minlength=n_vox).astype(np.float64)
+    return np.column_stack(
+        (
+            count,
+            np.bincount(inverse, weights=x, minlength=n_vox),
+            np.bincount(inverse, weights=y, minlength=n_vox),
+            np.bincount(inverse, weights=z, minlength=n_vox),
+            np.bincount(inverse, weights=x * x, minlength=n_vox),
+            np.bincount(inverse, weights=y * y, minlength=n_vox),
+            np.bincount(inverse, weights=z * z, minlength=n_vox),
+            np.bincount(inverse, weights=x * y, minlength=n_vox),
+            np.bincount(inverse, weights=x * z, minlength=n_vox),
+            np.bincount(inverse, weights=y * z, minlength=n_vox),
+        )
+    )
+
+
+def _covariance_from_moments(moments: np.ndarray) -> np.ndarray:
+    count = np.maximum(moments[:, 0], 1.0)
+    cx = moments[:, 1] / count
+    cy = moments[:, 2] / count
+    cz = moments[:, 3] / count
+    cov = np.empty((moments.shape[0], 3, 3), dtype=np.float64)
+    cov[:, 0, 0] = np.maximum(moments[:, 4] / count - cx * cx, 0.0)
+    cov[:, 1, 1] = np.maximum(moments[:, 5] / count - cy * cy, 0.0)
+    cov[:, 2, 2] = np.maximum(moments[:, 6] / count - cz * cz, 0.0)
+    cov[:, 0, 1] = cov[:, 1, 0] = moments[:, 7] / count - cx * cy
+    cov[:, 0, 2] = cov[:, 2, 0] = moments[:, 8] / count - cx * cz
+    cov[:, 1, 2] = cov[:, 2, 1] = moments[:, 9] / count - cy * cz
+    return cov
+
+
+def _add_neighbours(moments: np.ndarray, centroids: np.ndarray, delta: float) -> np.ndarray:
+    """Add the 26-neighbour sums. Missing neighbours contribute nothing."""
+    ix = np.floor(np.asarray(centroids[:, 0]) / float(delta)).astype(np.int64)
+    iy = np.floor(np.asarray(centroids[:, 1]) / float(delta)).astype(np.int64)
+    iz = np.floor(np.asarray(centroids[:, 2]) / float(delta)).astype(np.int64)
+    ix -= int(ix.min())
+    iy -= int(iy.min())
+    iz -= int(iz.min())
+    nx = int(ix.max()) + 1
+    ny = int(iy.max()) + 1
+    keys = ix + np.int64(nx) * (iy + np.int64(ny) * iz)
+    order = np.argsort(keys, kind="mergesort")
+    sorted_keys = keys[order]
+    acc = np.array(moments, copy=True)
+    n = keys.size
+    for dz in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dx == 0 and dy == 0 and dz == 0:
+                    continue
+                query = (ix + dx) + np.int64(nx) * ((iy + dy) + np.int64(ny) * (iz + dz))
+                pos = np.clip(np.searchsorted(sorted_keys, query), 0, n - 1)
+                hit = sorted_keys[pos] == query
+                acc[hit] += moments[order[pos[hit]]]
+    return acc
+
+
+def with_neighbour_eigen(cloud: dict, voxels: dict) -> dict[str, np.ndarray]:
+    """Eigen features from the voxel plus its 26 neighbours. Neighbourhood radii stay put."""
+    inverse = np.asarray(voxels["inverse"])
+    n_vox = int(voxels["count"].size)
+    moments = _moments(cloud["x"], cloud["y"], cloud["z"], inverse, n_vox)
+    pooled = _add_neighbours(moments, voxels["centroid"], float(voxels["delta"]))
+    evals, evecs = np.linalg.eigh(_covariance_from_moments(pooled))
+    raw = eigen_quantities(evals, evecs)
+    features = {name: np.array(values, copy=True) for name, values in voxels["features"].items()}
+    valid = np.asarray(voxels["valid"])
+    replaced = [
+        "linearity",
+        "planarity",
+        "scattering",
+        "omnivariance",
+        "anisotropy",
+        "eigenentropy",
+        "sum_eigen",
+        "change_curvature",
+        "slope",
+        "residual",
+        "std_plane",
+    ]
+    for name in replaced:
+        column = np.asarray(raw[name], dtype=np.float64).copy()
+        column[~valid] = np.nan
+        features[name] = column
+    log.info("Recomputed eigen features from each voxel plus its 26 neighbours")
     return features

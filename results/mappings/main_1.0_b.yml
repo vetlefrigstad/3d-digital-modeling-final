@@ -17,6 +17,7 @@ clustering_features:
 - density_ratio
 - h_rel
 naming_features:
+- linearity
 - planarity
 - scattering
 - omnivariance
@@ -24,195 +25,208 @@ naming_features:
 - h_rel
 - z_range
 - density_ratio
-naming_rule: High and low are the two sides of the largest gap in the cluster means.
-  Reference labels are not used.
+naming_rule: 'Every cluster is named from the gap in the cluster means, in this order:
+  low relative height and low slope → terrain; high scattering or omnivariance → tree;
+  low vegetation only when that is clear; otherwise building. A slope of about 0.31
+  rad (18°) is a roof pitch, not a wall. Linearity is a naming feature because scan
+  lines make roof voxels linear. Reference labels are not used.'
 clusters:
 - cluster: 0
   class_code: 5
   class_name: building
-  n_voxels: 152572
-  reason: high planarity (0.726), steep slope (0.308 rad) and high z-range (12.7 m)
-    → building wall
+  n_voxels: 99402
+  reason: relative height 15.6 m, slope 0.391 rad (22°) is a roof pitch, not a wall
+    → building roof
   means:
-    planarity: 0.7255324175392791
-    scattering: 0.010659954693486517
-    omnivariance: 0.01622850845710527
-    slope: 0.308441657278425
-    h_rel: 14.981629225721864
-    z_range: 12.665320497771395
-    density_ratio: 0.6604469619082074
+    linearity: 0.29706255045549357
+    planarity: 0.693151271860444
+    scattering: 0.009786177690383376
+    omnivariance: 0.01583747431114931
+    slope: 0.3906352658869549
+    h_rel: 15.597635486702325
+    z_range: 9.305064630384658
+    density_ratio: 0.7920955572238818
 - cluster: 1
-  class_code: 8
-  class_name: tree
-  n_voxels: 108797
-  reason: high scattering (0.111) or omnivariance (0.0386) and low planarity (0.411)
-    → tree
+  class_code: 5
+  class_name: building
+  n_voxels: 114166
+  reason: relative height 10.9 m, steep slope 0.956 rad (55°) → building wall
   means:
-    planarity: 0.4105587199728766
-    scattering: 0.11057932116733266
-    omnivariance: 0.03857142566169832
-    slope: 0.7023184413740406
-    h_rel: 15.454600365924675
-    z_range: 13.678328253856312
-    density_ratio: 0.4983468552326129
+    linearity: 0.6806565271878684
+    planarity: 0.29286698469399985
+    scattering: 0.02647648808049214
+    omnivariance: 0.018359307990599635
+    slope: 0.9557498795991493
+    h_rel: 10.916991364542794
+    z_range: 15.231268282897954
+    density_ratio: 0.36050549027085554
 - cluster: 2
-  class_code: 0
-  class_name: other
-  n_voxels: 77991
-  reason: no geometric rule matched → other
+  class_code: 2
+  class_name: terrain
+  n_voxels: 103876
+  reason: low relative height (3.04 m) and low slope (0.156 rad) → terrain
   means:
-    planarity: 0.2962023259627834
-    scattering: 0.00914065431493118
-    omnivariance: 0.010171887094009931
-    slope: 0.30282481020378876
-    h_rel: 10.773738757075442
-    z_range: 7.443669904623584
-    density_ratio: 0.7073807825514662
+    linearity: 0.2884970644012354
+    planarity: 0.7023416749389673
+    scattering: 0.009161260730002665
+    omnivariance: 0.014601525580197056
+    slope: 0.15566258803233235
+    h_rel: 3.0352635597755637
+    z_range: 12.865675418964225
+    density_ratio: 0.5833631868831621
 - cluster: 3
   class_code: 8
   class_name: tree
-  n_voxels: 37536
-  reason: high scattering (0.295) or omnivariance (0.054) and low planarity (0.309)
+  n_voxels: 109579
+  reason: high scattering (0.11) or omnivariance (0.0385) relative to the other clusters
     → tree
   means:
-    planarity: 0.3086064290413512
-    scattering: 0.29489279336090385
-    omnivariance: 0.05395101987584622
-    slope: 0.7861612668288107
-    h_rel: 16.472638604525343
-    z_range: 14.418508624202252
-    density_ratio: 0.48087231079685017
+    linearity: 0.4789856803271451
+    planarity: 0.4106299849229971
+    scattering: 0.11038433480242046
+    omnivariance: 0.03848287193250894
+    slope: 0.7051803630111038
+    h_rel: 11.06051978567947
+    z_range: 13.50109267215873
+    density_ratio: 0.49515814280025716
 - cluster: 4
-  class_code: 0
-  class_name: other
-  n_voxels: 102870
-  reason: no geometric rule matched → other
-  means:
-    planarity: 0.2931195281180246
-    scattering: 0.027235353851488113
-    omnivariance: 0.01885350197417381
-    slope: 0.9964552197389335
-    h_rel: 16.433121106702057
-    z_range: 16.190013123698886
-    density_ratio: 0.3393860534267908
-- cluster: 5
-  class_code: 0
-  class_name: other
-  n_voxels: 69660
-  reason: no geometric rule matched → other
-  means:
-    planarity: 0.08519592229498475
-    scattering: 0.005611638292587485
-    omnivariance: 0.0049876079749400955
-    slope: 0.5634557057300397
-    h_rel: 15.6306809983309
-    z_range: 12.693135510215189
-    density_ratio: 0.5001705925138137
-- cluster: 6
-  class_code: 0
-  class_name: other
-  n_voxels: 40757
-  reason: no geometric rule matched → other
-  means:
-    planarity: 0.34912827507637056
-    scattering: 0.04039967280793759
-    omnivariance: 0.006813232360509533
-    slope: 0.5345561205398659
-    h_rel: 15.04417755049491
-    z_range: 14.671086193362417
-    density_ratio: 0.36227536438222574
-- cluster: 7
   class_code: 2
   class_name: terrain
-  n_voxels: 191814
-  reason: high planarity (0.785), low slope (0.0598 rad) and low relative height (6.85
-    m) → terrain
+  n_voxels: 171306
+  reason: low relative height (1.86 m) and low slope (0.0541 rad) → terrain
   means:
-    planarity: 0.7849567918044202
-    scattering: 0.0034715124056419683
-    omnivariance: 0.011646680982199684
-    slope: 0.0598445650254146
-    h_rel: 6.8464861431270645
-    z_range: 3.5951450049180482
-    density_ratio: 0.9303800872610448
+    linearity: 0.23051485692284587
+    planarity: 0.7660276587291952
+    scattering: 0.0034574843338884163
+    omnivariance: 0.01138949873570994
+    slope: 0.05412700704306098
+    h_rel: 1.862697214405298
+    z_range: 2.78633021471339
+    density_ratio: 0.9484604714807595
+- cluster: 5
+  class_code: 5
+  class_name: building
+  n_voxels: 102831
+  reason: high linearity (0.866), which on a 1 m roof voxel comes from the scan lines
+    rather than from a thin object; relative height 9.13 m, slope 0.47 rad (27°) is
+    a roof pitch, not a wall → building roof
+  means:
+    linearity: 0.8657296190719922
+    planarity: 0.12844374089628552
+    scattering: 0.005826640045036997
+    omnivariance: 0.006053625917552933
+    slope: 0.46961367675422444
+    h_rel: 9.129805127588543
+    z_range: 10.32751781645935
+    density_ratio: 0.581351280939618
+- cluster: 6
+  class_code: 8
+  class_name: tree
+  n_voxels: 37540
+  reason: high scattering (0.295) or omnivariance (0.054) relative to the other clusters
+    → tree
+  means:
+    linearity: 0.39652868325446017
+    planarity: 0.308591112406016
+    scattering: 0.29488020434372275
+    omnivariance: 0.0539563083334689
+    slope: 0.7858336688242894
+    h_rel: 12.020917417439664
+    z_range: 14.085080702405186
+    density_ratio: 0.48111619795662053
+- cluster: 7
+  class_code: 5
+  class_name: building
+  n_voxels: 43297
+  reason: relative height 10.5 m, slope 0.535 rad (31°) is a roof pitch, not a wall
+    → building roof
+  means:
+    linearity: 0.6243404182912502
+    planarity: 0.3377820157379603
+    scattering: 0.03787756596216747
+    omnivariance: 0.006615115391783038
+    slope: 0.5351018953674432
+    h_rel: 10.52948626508514
+    z_range: 14.276284267647034
+    density_ratio: 0.3721897162504174
 reference_diagnostic:
 - cluster: 0
   predicted_name: building
-  n_voxels: 152572
+  n_voxels: 99402
   reference_majority_counts:
-    low vegetation: 12495
-    terrain: 47753
-    building: 87700
-    tree: 4624
+    low vegetation: 864
+    terrain: 3321
+    building: 93481
+    tree: 1736
     unassigned: 0
   note: diagnostic only; not used to name the cluster
 - cluster: 1
-  predicted_name: tree
-  n_voxels: 108797
+  predicted_name: building
+  n_voxels: 114166
   reference_majority_counts:
-    low vegetation: 7743
-    terrain: 13596
-    building: 22058
-    tree: 65400
+    low vegetation: 4390
+    terrain: 12952
+    building: 47884
+    tree: 48940
     unassigned: 0
   note: diagnostic only; not used to name the cluster
 - cluster: 2
-  predicted_name: other
-  n_voxels: 77991
+  predicted_name: terrain
+  n_voxels: 103876
   reference_majority_counts:
-    low vegetation: 8958
-    terrain: 33379
-    building: 32448
-    tree: 3206
+    low vegetation: 16659
+    terrain: 67923
+    building: 16881
+    tree: 2413
     unassigned: 0
   note: diagnostic only; not used to name the cluster
 - cluster: 3
   predicted_name: tree
-  n_voxels: 37536
+  n_voxels: 109579
   reference_majority_counts:
-    low vegetation: 1720
-    terrain: 3032
-    building: 4977
-    tree: 27807
+    low vegetation: 7752
+    terrain: 13439
+    building: 21961
+    tree: 66427
     unassigned: 0
   note: diagnostic only; not used to name the cluster
 - cluster: 4
-  predicted_name: other
-  n_voxels: 102870
+  predicted_name: terrain
+  n_voxels: 171306
   reference_majority_counts:
-    low vegetation: 3067
-    terrain: 10461
-    building: 42590
-    tree: 46752
+    low vegetation: 24704
+    terrain: 136925
+    building: 9611
+    tree: 66
     unassigned: 0
   note: diagnostic only; not used to name the cluster
 - cluster: 5
-  predicted_name: other
-  n_voxels: 69660
+  predicted_name: building
+  n_voxels: 102831
   reference_majority_counts:
-    low vegetation: 2865
-    terrain: 12404
-    building: 43783
-    tree: 10608
+    low vegetation: 6400
+    terrain: 27082
+    building: 58870
+    tree: 10479
     unassigned: 0
   note: diagnostic only; not used to name the cluster
 - cluster: 6
-  predicted_name: other
-  n_voxels: 40757
+  predicted_name: tree
+  n_voxels: 37540
   reference_majority_counts:
-    low vegetation: 2429
-    terrain: 4860
-    building: 9908
-    tree: 23560
+    low vegetation: 1719
+    terrain: 3033
+    building: 4978
+    tree: 27810
     unassigned: 0
   note: diagnostic only; not used to name the cluster
 - cluster: 7
-  predicted_name: terrain
-  n_voxels: 191814
+  predicted_name: building
+  n_voxels: 43297
   reference_majority_counts:
-    low vegetation: 25944
-    terrain: 144549
-    building: 21246
-    tree: 75
+    low vegetation: 2733
+    terrain: 5359
+    building: 11044
+    tree: 24161
     unassigned: 0
   note: diagnostic only; not used to name the cluster

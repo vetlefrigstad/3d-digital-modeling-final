@@ -1,12 +1,12 @@
 {
   "voxel_size": 1.0,
   "feature_set": "b",
-  "macro_f1_objects": 0.45872756936711756,
-  "overall_accuracy_objects": 0.5103709222898863,
-  "macro_f1_tile": 0.6226686990352723,
-  "overall_accuracy_tile": 0.5484588143477144,
+  "macro_f1_objects": 0.5452059971969204,
+  "overall_accuracy_objects": 0.7400338829249206,
+  "macro_f1_tile": 0.7247777512575145,
+  "overall_accuracy_tile": 0.7225692968985498,
   "n_points": 21636394,
-  "classify_seconds": 3.841269749973435,
-  "voxel_seconds": 13.483187000034377,
+  "classify_seconds": 2.485484125034418,
+  "voxel_seconds": 14.78134562500054,
   "config": "configs/default.yml"
 }

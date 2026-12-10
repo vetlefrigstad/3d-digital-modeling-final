@@ -2,17 +2,18 @@
 # under results/mappings/, because a new feature set produces new clusters.
 #
 # Naming uses only these geometric features, in every experiment:
-#   planarity, scattering, omnivariance, slope, h_rel, z_range, density_ratio
+#   linearity, planarity, scattering, omnivariance, slope, h_rel, z_range, density_ratio
 # High and low are the two sides of the largest gap in the cluster means.
-# The reference class is not an input.
+# The reference class is not an input. No cluster is left unnamed.
 #
 # Rules, first match wins:
-#   high scattering or omnivariance, and low planarity -> tree
-#   high planarity, high slope, high z-range -> building (wall)
-#   high planarity and high relative height -> building (roof)
-#   high planarity, low slope, low relative height -> terrain
-#   low relative height and moderate scattering -> low vegetation
-#   otherwise -> other
+#   low relative height and low slope -> terrain
+#   high scattering or omnivariance, relative to the other clusters -> tree
+#   low relative height, not steep, and rougher than the flattest clusters -> low vegetation
+#   otherwise -> building
 #
-# Clustering can use a smaller or larger set (E2a, E2b, E2c). Height above
-# the reference DTM and ExG are never used to name a cluster.
+# A slope of 0.31 rad (18 degrees) is a roof pitch. A wall requires at least 45 degrees.
+# Linearity is a naming feature because scan lines make many 1 m roof voxels linear.
+#
+# Clustering can use a smaller or larger set (E2a, E2b, E2c, 26-neighbour eigen features).
+# Height above the reference DTM and ExG are never used to name a cluster.

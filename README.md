@@ -1,6 +1,6 @@
 # Voxel-based classification (TBA4256 final project)
 
-Classify an airborne laser-scanning tile into terrain, buildings and trees. Points are grouped into fixed-size voxels. Each voxel gets geometric features from its own covariance and from a horizontal neighbourhood. k-means finds the groups. The groups are named afterwards from those geometric features, not from the reference labels.
+Classify an airborne laser-scanning tile into terrain, buildings and trees. The reported map uses 1.0 m voxels, k-means with k = 8, and a relative height taken over 20 m. Points are grouped into fixed-size voxels. Each voxel gets geometric features from its own covariance and from a horizontal neighbourhood. The groups are named afterwards from those geometric features, not from the reference labels. Every cluster is named terrain, building, tree, or low vegetation when that is clear.
 
 The reference comes from Assignment 1 and is used only to choose evaluation objects and to score the result.
 
@@ -45,7 +45,16 @@ python scripts/select_eval_objects.py
 python scripts/export_for_cloudcompare.py
 ```
 
-`main.py` voxelises the tile, classifies it, writes the scores and writes `results/classified.las`. `scripts/run_experiments.py` compares voxel sizes (E1: 0.5, 1.0 and 2.0 m) and feature sets (E2), then redraws the main result at the voxel size with the best macro-F1. A tie keeps 1.0 m. The chosen size is written back to `configs/default.yml`.
+`main.py` voxelises the tile, classifies it, writes the scores and writes `results/classified.las`. `scripts/run_experiments.py` runs the comparisons below on the same 20 objects of each class (seed 42). The reported map is the geometric variant with the best macro-F1 on terrain, building and tree. A tie in E1 keeps 1.0 m. The chosen settings are written back to `configs/default.yml`. Set c is not eligible, because it uses the reference height and colour.
+
+| Experiment | What changes |
+| ---------- | ------------ |
+| E1 | voxel size 0.5, 1.0 and 2.0 m |
+| E2 | feature set a (eigen only), b (geometric, the main set) and c (adds reference height and ExG) |
+| E3 | number of clusters k = 4, 8, 12, 16 |
+| E4a | eigen features from the voxel plus its 26 neighbours, against voxel-only features |
+| E4b | octree against the fixed grid |
+| E5 | relative-height radius 20, 40 and 80 m |
 
 In CloudCompare, open `results/classified.las` and colour by `pred`. The fields are:
 
@@ -58,13 +67,13 @@ In CloudCompare, open `results/classified.las` and colour by `pred`. The fields 
 
 ## Parameters
 
-`configs/default.yml` is the run that the report uses.
+`configs/default.yml` is the run that the report uses: 1.0 m voxels, k = 8, feature set b, and a relative-height radius of 20 m.
 
-Neighbourhood radii are in metres and do not change with the voxel size. Relative height is `z` minus the lowest `z` within `height_radius_m` (40 m), from a minimum filter on a 1 m raster. A 1 m column under a roof has no returns, so it cannot see the ground. Z-range and the 3D/2D density ratio use a vertical cylinder of `cylinder_radius_m` (3 m). The sphere count is summed on 1 m bins.
+Neighbourhood radii are in metres and do not change with the voxel size. Relative height is `z` minus the lowest `z` within `height_radius_m` (20 m). That minimum comes from a 1 m minimum-z raster. Before the minimum filter, a cell more than 1.5 m below the median of its finite 3×3 neighbours is replaced by that median, so scattered low outliers do not pull the ground down. Empty cells stay out of the minimum. A 1 m column under a roof has no returns, so it cannot see the ground. Z-range and the 3D/2D density ratio use a vertical cylinder of `cylinder_radius_m` (3 m). The sphere count is summed on 1 m bins.
 
 k-means is fit on 300 000 valid voxels (seed 42) and the rest are labelled with `predict`. Voxels with fewer than 5 points copy the nearest valid voxel, so every point receives a label.
 
-The naming rules are described in `configs/cluster_mapping.yml`. Each run writes the actual mapping to `results/mappings/`. The summary states which features were used for clustering and which were used for naming.
+Clusters are named from their geometric means only. The first matching rule wins: low relative height and low slope is terrain; high scattering or omnivariance, relative to the other clusters, is tree; low vegetation is used only when a low cluster is clearly rougher than terrain; everything else elevated is a building. Linearity is one of the naming features, because scan lines make many 1 m roof voxels linear rather than planar. A slope of about 0.31 rad (18°) is a roof pitch. The reason text calls a surface a wall only at 45° or steeper. No cluster is left as "other". The rules are written in `configs/cluster_mapping.yml`. Each run writes the actual mapping to `results/mappings/`. The summary states which features were used for clustering and which were used for naming.
 
 Terrain rectangles must contain at least 90% reference terrain and at least 20 points/m². That density requirement keeps the river surface out of the 20 rectangles. The river is still reference terrain, which the summary discusses.
 
@@ -74,7 +83,7 @@ Terrain rectangles must contain at least 90% reference terrain and at least 20 p
 
 ## Result
 
-E1 selects 1.0 m voxels. Macro-F1 on the 20 objects of each class is 0.353 at 0.5 m, 0.459 at 1.0 m and 0.456 at 2.0 m. The reported method is feature set b at 1.0 m. Object accuracy is 0.510. Building precision is 0.957 and building recall is 0.510: elevated voxels that are only weakly planar stay in the class "other". Set a, the eight eigen features alone, drops to macro-F1 0.160 and names no building cluster. Set c reaches 0.498, but it adds height above the reference terrain and ExG. Those two quantities also built the reference, so set c is not the main result.
+The reported map uses 1.0 m voxels, k = 8, feature set b and a 20 m relative-height radius on the robust minimum-z raster. Object macro-F1 is 0.545 and object accuracy is 0.740. Building recall is 0.755. A balanced score that draws the same number of points from each object has macro-F1 0.730. E1 kept 1.0 m. E5 then chose 20 m over 40 m (macro-F1 0.522) and 80 m (0.517). E3 is best at k = 8. The 26-neighbour features (E4a) and the octree (E4b) did not beat the fixed 1.0 m grid. Set c reaches 0.561 and is not the main result, because it uses height above the reference terrain and ExG. The previous run, which could leave clusters as "other" and used a raw 40 m minimum, had object macro-F1 0.459.
 
 ## Credits
 

@@ -111,8 +111,37 @@ def _fmt(value: float) -> str:
     return f"{value:.3g}"
 
 
+# 45 degrees. 0.31 rad is 18 degrees, which is a roof pitch.
+WALL_SLOPE_RAD = 0.785
+
+
+def _building_reason(values: dict, high: dict) -> str:
+    slope = float(values["slope"])
+    degrees = float(np.degrees(slope))
+    height = f"relative height {_fmt(values['h_rel'])} m"
+    linear = ""
+    if high.get("linearity"):
+        linear = (
+            f"high linearity ({_fmt(values['linearity'])}), which on a 1 m roof voxel "
+            "comes from the scan lines rather than from a thin object; "
+        )
+    if slope >= WALL_SLOPE_RAD:
+        return (
+            f"{linear}{height}, steep slope {_fmt(slope)} rad ({degrees:.0f}°) → building wall"
+        )
+    return (
+        f"{linear}{height}, slope {_fmt(slope)} rad ({degrees:.0f}°) is a roof pitch, not a wall → building roof"
+    )
+
+
 def name_clusters(features: dict, cluster_id: np.ndarray) -> list[dict]:
-    """Name every cluster from geometric means. The same rules are used in every experiment."""
+    """Name every cluster from geometric means. Nothing is left as other.
+
+    Order, first match wins: low relative height and low slope is terrain;
+    high scattering or omnivariance, relative to the other clusters, is a tree;
+    low vegetation only when the cluster is clearly low, rough and not steep;
+    every remaining cluster is a building. Reference labels are not read.
+    """
     ids = [int(item) for item in np.unique(cluster_id[cluster_id >= 0])]
     means = {name: [] for name in NAMING_FEATURES}
     counts = []
@@ -128,42 +157,29 @@ def name_clusters(features: dict, cluster_id: np.ndarray) -> list[dict]:
     for index, cid in enumerate(ids):
         high = {name: bool(flags[name][1][index]) for name in NAMING_FEATURES}
         low = {name: bool(flags[name][0][index]) for name in NAMING_FEATURES}
-        moderate_scatter = not high["scattering"] and not low["scattering"]
-        code = CLASS_OTHER
-        reason = "no geometric rule matched → other"
-        if (high["scattering"] or high["omnivariance"]) and low["planarity"]:
-            code = CLASS_TREE
-            reason = (
-                f"high scattering ({_fmt(arrays['scattering'][index])}) or omnivariance "
-                f"({_fmt(arrays['omnivariance'][index])}) and low planarity "
-                f"({_fmt(arrays['planarity'][index])}) → tree"
-            )
-        elif high["planarity"] and high["slope"] and high["z_range"]:
-            code = CLASS_BUILDING
-            reason = (
-                f"high planarity ({_fmt(arrays['planarity'][index])}), steep slope "
-                f"({_fmt(arrays['slope'][index])} rad) and high z-range "
-                f"({_fmt(arrays['z_range'][index])} m) → building wall"
-            )
-        elif high["planarity"] and high["h_rel"]:
-            code = CLASS_BUILDING
-            reason = (
-                f"high planarity ({_fmt(arrays['planarity'][index])}) and high relative height "
-                f"({_fmt(arrays['h_rel'][index])} m) → building roof"
-            )
-        elif high["planarity"] and low["slope"] and low["h_rel"]:
+        values = {name: float(arrays[name][index]) for name in NAMING_FEATURES}
+        if low["h_rel"] and low["slope"]:
             code = CLASS_TERRAIN
             reason = (
-                f"high planarity ({_fmt(arrays['planarity'][index])}), low slope "
-                f"({_fmt(arrays['slope'][index])} rad) and low relative height "
-                f"({_fmt(arrays['h_rel'][index])} m) → terrain"
+                f"low relative height ({_fmt(values['h_rel'])} m) and low slope "
+                f"({_fmt(values['slope'])} rad) → terrain"
             )
-        elif low["h_rel"] and moderate_scatter:
+        elif high["scattering"] or high["omnivariance"]:
+            code = CLASS_TREE
+            reason = (
+                f"high scattering ({_fmt(values['scattering'])}) or omnivariance "
+                f"({_fmt(values['omnivariance'])}) relative to the other clusters → tree"
+            )
+        elif low["h_rel"] and not high["slope"] and not low["scattering"] and not high["planarity"]:
             code = CLASS_LOW
             reason = (
-                f"low relative height ({_fmt(arrays['h_rel'][index])} m) and moderate scattering "
-                f"({_fmt(arrays['scattering'][index])}) → low vegetation"
+                f"low relative height ({_fmt(values['h_rel'])} m), scattering "
+                f"({_fmt(values['scattering'])}) above the flattest clusters and slope "
+                f"not steep ({_fmt(values['slope'])} rad) → low vegetation"
             )
+        else:
+            code = CLASS_BUILDING
+            reason = _building_reason(values, high)
         row = {
             "cluster": cid,
             "class_code": int(code),
@@ -174,6 +190,22 @@ def name_clusters(features: dict, cluster_id: np.ndarray) -> list[dict]:
         }
         records.append(row)
     return records
+
+
+def terrain_height_means(features: dict, cluster_id: np.ndarray, mapping: list[dict], valid: np.ndarray) -> dict:
+    """Mean relative height of voxels named terrain, before and after despiking."""
+    ids = [int(row["cluster"]) for row in mapping if int(row["class_code"]) == CLASS_TERRAIN]
+    empty = {"n_voxels": 0, "h_rel_before": None, "h_rel_after": None}
+    if not ids or "h_rel" not in features:
+        return empty
+    mask = np.asarray(valid, dtype=bool) & np.isin(cluster_id, np.asarray(ids))
+    if not np.any(mask):
+        return empty
+    after = float(np.nanmean(features["h_rel"][mask]))
+    before = after
+    if "h_rel_raw" in features:
+        before = float(np.nanmean(features["h_rel_raw"][mask]))
+    return {"n_voxels": int(mask.sum()), "h_rel_before": before, "h_rel_after": after}
 
 
 def apply_names(cluster_id: np.ndarray, mapping: list[dict]) -> np.ndarray:
@@ -234,7 +266,11 @@ def write_mapping(path, feature_set: str, clustering_features: list[str], mappin
         "clustering_features": clustering_features,
         "naming_features": list(NAMING_FEATURES),
         "naming_rule": (
-            "High and low are the two sides of the largest gap in the cluster means. "
+            "Every cluster is named from the gap in the cluster means, in this order: "
+            "low relative height and low slope → terrain; high scattering or omnivariance "
+            "→ tree; low vegetation only when that is clear; otherwise building. "
+            "A slope of about 0.31 rad (18°) is a roof pitch, not a wall. "
+            "Linearity is a naming feature because scan lines make roof voxels linear. "
             "Reference labels are not used."
         ),
         "clusters": mapping,

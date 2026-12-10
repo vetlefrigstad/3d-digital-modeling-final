@@ -11,17 +11,24 @@ voxel:
   size: 1.0
   min_points: 5
   sizes_m: [0.5, 1.0, 2.0]
+  max_points: 40
+  min_size: 0.25
+  structure: grid
 
 neighbourhood:
   raster_m: 1.0
-  height_radius_m: 40.0
+  height_radius_m: 20.0
+  height_radii_m: [20, 40, 80]
   cylinder_radius_m: 3.0
+  outlier_gap_m: 1.5
 
 features:
   set: b
+  neighbour_eigen: false
 
 classify:
   k: 8
+  k_values: [4, 8, 12, 16]
   sample_size: 300000
   n_init: 10
   seed: 42

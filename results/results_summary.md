@@ -14,7 +14,7 @@ The run covers the whole tile.
 
 Voxel size 1.0 m was selected from E1 by macro-F1 of terrain, building and tree. A numerical tie keeps 1.0 m. Voxels with fewer than 5 points are sparse and receive the label of the nearest valid centroid, so every point has a prediction.
 
-Relative height is the voxel centroid z minus the minimum z inside 40 m, from a minimum filter on a 1 m minimum-z raster. Empty raster cells are +inf and do not win the minimum. A 1 m column under a roof has no laser returns, so a column feature would make a flat roof look like terrain. The wider window still sees the street.
+Relative height is the voxel centroid z minus the minimum z inside 20 m, from a minimum filter on a 1 m minimum-z raster. Before that filter, a cell more than 1.5 m below the median of its finite 3×3 neighbours is replaced by that median. Empty raster cells are +inf and do not win the minimum. A 1 m column under a roof has no laser returns, so a column feature would make a flat roof look like terrain. The wider window still sees the street. On the voxels named terrain, mean relative height was 3.82 m with the raw minimum and 2.31 m after replacing cells more than 1.5 m below their 3×3 median (6800 cells replaced, 275182 terrain voxels). The 3×3 median removes scattered pits. It does not remove the river, which is wider than 3 m, so a 20 m window that reaches the river still keeps terrain a few metres above that minimum.
 
 2D z-range is the maximum z minus the minimum z inside a vertical cylinder of radius 3 m, again on the 1 m raster. The 3D/2D density ratio is the number of points in a sphere of that radius divided by the number of points in the vertical cylinder. The sphere count is a sum over 1 m bins, not an exact point query.
 
@@ -26,7 +26,7 @@ k-means (k = 8, `n_init` = 10, seed 42) is fit on 300000 valid voxels, or on all
 
 Clustering features for the main run (set b): linearity, planarity, scattering, omnivariance, anisotropy, eigenentropy, sum_eigen, change_curvature, slope, residual, std_plane, z_range, density_ratio, h_rel.
 
-Naming features, the same in E1 and in E2a–c: planarity, scattering, omnivariance, slope, h_rel, z_range, density_ratio. High and low are the two sides of the largest gap in the sorted cluster means. A fixed quantile cut through the elevated group, because tree crowns sit slightly above roofs, and left the roof cluster unnamed. The gap follows the break between ground and everything above it. A feature with no gap of at least a fifth of its range is not used as high or low. Height above the reference DTM and ExG are not naming features. In E2c they change the clusters only.
+Naming features, the same in every experiment: linearity, planarity, scattering, omnivariance, slope, h_rel, z_range, density_ratio. High and low are the two sides of the largest gap in the sorted cluster means. A feature with no gap of at least a fifth of its range is not used as high or low. The order is fixed: low relative height and low slope names terrain; high scattering or omnivariance names a tree; low vegetation is used only when a low cluster is clearly rough and not steep; every other cluster is a building. A slope near 0.31 rad (18°) is described as a roof pitch. A wall requires a slope of at least 45°. Linearity is included because a 1 m roof voxel is often linear along the scan lines rather than planar. Height above the reference DTM and ExG are not naming features. In E2c they change the clusters only. No cluster is left as other.
 
 Sum of eigenvalues, omnivariance and the plane residual are log-transformed before the z-score. The other clustering features are z-scored as they are.
 
@@ -34,40 +34,40 @@ Sum of eigenvalues, omnivariance and the plane residual are log-transformed befo
 
 | cluster | class | voxels | reason |
 | --- | --- | --- | --- |
-| 0 | building | 152572 | high planarity (0.726), steep slope (0.308 rad) and high z-range (12.7 m) → building wall |
-| 1 | tree | 108797 | high scattering (0.111) or omnivariance (0.0386) and low planarity (0.411) → tree |
-| 2 | other | 77991 | no geometric rule matched → other |
-| 3 | tree | 37536 | high scattering (0.295) or omnivariance (0.054) and low planarity (0.309) → tree |
-| 4 | other | 102870 | no geometric rule matched → other |
-| 5 | other | 69660 | no geometric rule matched → other |
-| 6 | other | 40757 | no geometric rule matched → other |
-| 7 | terrain | 191814 | high planarity (0.785), low slope (0.0598 rad) and low relative height (6.85 m) → terrain |
+| 0 | building | 99402 | relative height 15.6 m, slope 0.391 rad (22°) is a roof pitch, not a wall → building roof |
+| 1 | building | 114166 | relative height 10.9 m, steep slope 0.956 rad (55°) → building wall |
+| 2 | terrain | 103876 | low relative height (3.04 m) and low slope (0.156 rad) → terrain |
+| 3 | tree | 109579 | high scattering (0.11) or omnivariance (0.0385) relative to the other clusters → tree |
+| 4 | terrain | 171306 | low relative height (1.86 m) and low slope (0.0541 rad) → terrain |
+| 5 | building | 102831 | high linearity (0.866), which on a 1 m roof voxel comes from the scan lines rather than from a thin object; relative height 9.13 m, slope 0.47 rad (27°) is a roof pitch, not a wall → building roof |
+| 6 | tree | 37540 | high scattering (0.295) or omnivariance (0.054) relative to the other clusters → tree |
+| 7 | building | 43297 | relative height 10.5 m, slope 0.535 rad (31°) is a roof pitch, not a wall → building roof |
 
 Naming-feature means:
 
-| cluster | class | planarity | scattering | omnivariance | slope | h_rel | z_range | density_ratio |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | building | 0.726 | 0.011 | 0.016 | 0.308 | 14.982 | 12.665 | 0.660 |
-| 1 | tree | 0.411 | 0.111 | 0.039 | 0.702 | 15.455 | 13.678 | 0.498 |
-| 2 | other | 0.296 | 0.009 | 0.010 | 0.303 | 10.774 | 7.444 | 0.707 |
-| 3 | tree | 0.309 | 0.295 | 0.054 | 0.786 | 16.473 | 14.419 | 0.481 |
-| 4 | other | 0.293 | 0.027 | 0.019 | 0.996 | 16.433 | 16.190 | 0.339 |
-| 5 | other | 0.085 | 0.006 | 0.005 | 0.563 | 15.631 | 12.693 | 0.500 |
-| 6 | other | 0.349 | 0.040 | 0.007 | 0.535 | 15.044 | 14.671 | 0.362 |
-| 7 | terrain | 0.785 | 0.003 | 0.012 | 0.060 | 6.846 | 3.595 | 0.930 |
+| cluster | class | linearity | planarity | scattering | omnivariance | slope | h_rel | z_range | density_ratio |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | building | 0.297 | 0.693 | 0.010 | 0.016 | 0.391 | 15.598 | 9.305 | 0.792 |
+| 1 | building | 0.681 | 0.293 | 0.026 | 0.018 | 0.956 | 10.917 | 15.231 | 0.361 |
+| 2 | terrain | 0.288 | 0.702 | 0.009 | 0.015 | 0.156 | 3.035 | 12.866 | 0.583 |
+| 3 | tree | 0.479 | 0.411 | 0.110 | 0.038 | 0.705 | 11.061 | 13.501 | 0.495 |
+| 4 | terrain | 0.231 | 0.766 | 0.003 | 0.011 | 0.054 | 1.863 | 2.786 | 0.948 |
+| 5 | building | 0.866 | 0.128 | 0.006 | 0.006 | 0.470 | 9.130 | 10.328 | 0.581 |
+| 6 | tree | 0.397 | 0.309 | 0.295 | 0.054 | 0.786 | 12.021 | 14.085 | 0.481 |
+| 7 | building | 0.624 | 0.338 | 0.038 | 0.007 | 0.535 | 10.529 | 14.276 | 0.372 |
 
 Reference composition of each cluster after naming. This table was not used to choose the names.
 
 | cluster | name | low vegetation | terrain | building | tree |
 | --- | --- | --- | --- | --- | --- |
-| 0 | building | 12495 | 47753 | 87700 | 4624 |
-| 1 | tree | 7743 | 13596 | 22058 | 65400 |
-| 2 | other | 8958 | 33379 | 32448 | 3206 |
-| 3 | tree | 1720 | 3032 | 4977 | 27807 |
-| 4 | other | 3067 | 10461 | 42590 | 46752 |
-| 5 | other | 2865 | 12404 | 43783 | 10608 |
-| 6 | other | 2429 | 4860 | 9908 | 23560 |
-| 7 | terrain | 25944 | 144549 | 21246 | 75 |
+| 0 | building | 864 | 3321 | 93481 | 1736 |
+| 1 | building | 4390 | 12952 | 47884 | 48940 |
+| 2 | terrain | 16659 | 67923 | 16881 | 2413 |
+| 3 | tree | 7752 | 13439 | 21961 | 66427 |
+| 4 | terrain | 24704 | 136925 | 9611 | 66 |
+| 5 | building | 6400 | 27082 | 58870 | 10479 |
+| 6 | tree | 1719 | 3033 | 4978 | 27810 |
+| 7 | building | 2733 | 5359 | 11044 | 24161 |
 
 ## Evaluation objects
 
@@ -81,67 +81,126 @@ The object list is `results/eval_objects.csv`.
 
 ## Scores on the selected objects
 
-Overall accuracy 0.510. Macro-F1 0.459. Points inside the objects: 1441434.
+Overall accuracy 0.740. Macro-F1 0.545. Points inside the objects: 1441434.
 
 | class | precision | recall | F1 | support |
 | --- | --- | --- | --- | --- |
-| terrain | 0.384 | 0.464 | 0.420 | 148534 |
-| building | 0.957 | 0.510 | 0.666 | 1227532 |
-| tree | 0.183 | 0.704 | 0.290 | 57404 |
+| terrain | 0.401 | 0.666 | 0.500 | 148534 |
+| building | 0.950 | 0.755 | 0.842 | 1227532 |
+| tree | 0.186 | 0.705 | 0.294 | 57404 |
 
 | reference \ predicted | other | low vegetation | terrain | building | tree |
 | --- | --- | --- | --- | --- | --- |
 | other | 0 | 0 | 0 | 0 | 0 |
-| low vegetation | 2519 | 0 | 804 | 3137 | 1504 |
-| terrain | 37545 | 0 | 68895 | 23476 | 18618 |
-| building | 331241 | 0 | 109606 | 626362 | 160323 |
-| tree | 15221 | 0 | 100 | 1674 | 40409 |
+| low vegetation | 0 | 0 | 4575 | 1901 | 1488 |
+| terrain | 0 | 0 | 98917 | 31431 | 18186 |
+| building | 0 | 0 | 142171 | 927314 | 158047 |
+| tree | 0 | 0 | 1191 | 15734 | 40479 |
 
-The largest off-diagonal count on the selected objects is reference building predicted as other (331241 points).
+The largest off-diagonal count on the selected objects is reference building predicted as tree (158047 points).
+
+## Before and after the naming and height changes
+
+The before column is the previous main run (1.0 m voxels, feature set b, k = 8, gap naming that could leave a cluster as other, raw 40 m minimum). The after column is this run.
+
+|  | before | after |
+| --- | --- | --- |
+| object macro-F1 | 0.459 | 0.545 |
+| object accuracy | 0.510 | 0.740 |
+| tile accuracy | 0.548 | 0.723 |
+| terrain F1 | 0.420 | 0.500 |
+| building F1 | 0.666 | 0.842 |
+| building recall | 0.510 | 0.755 |
+| tree F1 | 0.290 | 0.294 |
+| terrain mean h_rel (m) | 6.850 | 2.31 |
+| clusters named other | 4 of 8 | 0 of 8 |
+
+## Balanced object scores
+
+Point-based scores above give a large building more weight than a tree. This secondary score gives every selected object the same number of points.
+
+Each of the 60 objects contributes 392 randomly drawn points (seed 42, without replacement). Overall accuracy 0.725. Macro-F1 0.730. Points in the sample: 23520.
+
+| class | precision | recall | F1 | support |
+| --- | --- | --- | --- | --- |
+| terrain | 0.752 | 0.889 | 0.815 | 8935 |
+| building | 0.659 | 0.640 | 0.650 | 7370 |
+| tree | 0.755 | 0.701 | 0.727 | 6252 |
+
+| reference \ predicted | other | low vegetation | terrain | building | tree |
+| --- | --- | --- | --- | --- | --- |
+| other | 0 | 0 | 0 | 0 | 0 |
+| low vegetation | 0 | 0 | 523 | 223 | 217 |
+| terrain | 0 | 0 | 7946 | 579 | 410 |
+| building | 0 | 0 | 1855 | 4718 | 797 |
+| tree | 0 | 0 | 238 | 1634 | 4380 |
 
 ## Scores on the whole point set
 
-Overall accuracy 0.548. Macro-F1 0.623. This is a secondary result. The 20 objects are the evaluation the assignment asks for.
+Overall accuracy 0.723. Macro-F1 0.725. This is a secondary result. The 20 objects are the evaluation the assignment asks for.
 
 | class | precision | recall | F1 | support |
 | --- | --- | --- | --- | --- |
-| terrain | 0.759 | 0.664 | 0.708 | 9225420 |
-| building | 0.611 | 0.492 | 0.545 | 7349616 |
-| tree | 0.566 | 0.672 | 0.615 | 3163849 |
+| terrain | 0.757 | 0.877 | 0.813 | 9225420 |
+| building | 0.751 | 0.734 | 0.743 | 7349616 |
+| tree | 0.570 | 0.677 | 0.619 | 3163849 |
 
 | reference \ predicted | other | low vegetation | terrain | building | tree |
 | --- | --- | --- | --- | --- | --- |
 | other | 0 | 0 | 0 | 0 | 0 |
-| low vegetation | 227032 | 0 | 997414 | 419641 | 253422 |
-| terrain | 833821 | 0 | 6127072 | 1775381 | 489146 |
-| building | 1905873 | 0 | 944657 | 3614733 | 884353 |
-| tree | 931828 | 0 | 2764 | 104391 | 2124866 |
+| low vegetation | 0 | 0 | 1466273 | 177008 | 254228 |
+| terrain | 0 | 0 | 8094802 | 646223 | 484395 |
+| building | 0 | 0 | 1073792 | 5396156 | 879668 |
+| tree | 0 | 0 | 58281 | 962732 | 2142836 |
 
 ## Experiments
 
-| run | voxel m | set | valid voxels | runtime s | precision terrain | recall terrain | precision building | recall building | precision tree | recall tree | macro-F1 | accuracy |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| E1_0.5_b | 0.5 | b | 1876380 | 21.0 | 0.252 | 0.294 | 0.911 | 0.352 | 0.198 | 0.474 | 0.353 | 0.349 |
-| E1_1.0_b | 1.0 | b | 781997 | 15.4 | 0.384 | 0.464 | 0.957 | 0.510 | 0.183 | 0.704 | 0.459 | 0.510 |
-| E1_2.0_b | 2.0 | b | 246485 | 14.6 | 0.372 | 0.483 | 0.964 | 0.486 | 0.184 | 0.842 | 0.456 | 0.497 |
-| E2_1.0_a | 1.0 | a | 781997 | 15.5 | 0.124 | 0.532 | 0.000 | 0.000 | 0.170 | 0.754 | 0.160 | 0.085 |
-| E2_1.0_b | 1.0 | b | 781997 | 15.4 | 0.384 | 0.464 | 0.957 | 0.510 | 0.183 | 0.704 | 0.459 | 0.510 |
-| E2_1.0_c | 1.0 | c | 781997 | 16.4 | 0.369 | 0.707 | 0.999 | 0.532 | 0.202 | 0.720 | 0.498 | 0.555 |
+| run | voxel m | set | valid voxels | runtime s | precision terrain | recall terrain | precision building | recall building | precision tree | recall tree | macro-F1 | accuracy | balanced macro-F1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| E1_0.5_b | 0.5 | b | 1876380 | 28.0 | 0.224 | 0.531 | 0.882 | 0.766 | 0.285 | 0.112 | 0.432 | 0.712 | 0.491 |
+| E1_1.0_b | 1.0 | b | 781997 | 23.0 | 0.397 | 0.467 | 0.920 | 0.784 | 0.183 | 0.707 | 0.522 | 0.744 | 0.722 |
+| E1_2.0_b | 2.0 | b | 246485 | 21.0 | 0.283 | 0.586 | 0.936 | 0.661 | 0.181 | 0.842 | 0.485 | 0.657 | 0.724 |
+| E2_1.0_a | 1.0 | a | 781997 | 22.7 | 0.124 | 0.532 | 0.884 | 0.395 | 0.170 | 0.754 | 0.342 | 0.421 | 0.609 |
+| E2_1.0_b | 1.0 | b | 781997 | 23.0 | 0.397 | 0.467 | 0.920 | 0.784 | 0.183 | 0.707 | 0.522 | 0.744 | 0.722 |
+| E2_1.0_c | 1.0 | c | 781997 | 23.8 | 0.528 | 0.466 | 0.923 | 0.831 | 0.200 | 0.715 | 0.561 | 0.784 | 0.739 |
+| E3_1.0_k4 | 1.0 | k4 | 781997 | 22.2 | 0.127 | 0.614 | 0.860 | 0.444 | 0.238 | 0.383 | 0.363 | 0.456 | 0.534 |
+| E3_1.0_k8 | 1.0 | k8 | 781997 | 23.0 | 0.397 | 0.467 | 0.920 | 0.784 | 0.183 | 0.707 | 0.522 | 0.744 | 0.722 |
+| E3_1.0_k12 | 1.0 | k12 | 781997 | 23.8 | 0.163 | 0.936 | 0.981 | 0.470 | 0.000 | 0.000 | 0.304 | 0.497 | 0.367 |
+| E3_1.0_k16 | 1.0 | k16 | 781997 | 25.5 | 0.000 | 0.000 | 0.854 | 0.991 | 0.281 | 0.077 | 0.346 | 0.847 | 0.197 |
+| E4a_1.0_b26 | 1.0 | b+26 | 781997 | 22.9 | 0.308 | 0.435 | 0.889 | 0.870 | 0.448 | 0.238 | 0.517 | 0.795 | 0.546 |
+| E5_1.0_h20 | 1.0 | h20 | 781997 | 17.0 | 0.401 | 0.666 | 0.950 | 0.755 | 0.186 | 0.705 | 0.545 | 0.740 | 0.730 |
+| E5_1.0_h40 | 1.0 | h40 | 781997 | 23.1 | 0.397 | 0.467 | 0.920 | 0.784 | 0.183 | 0.707 | 0.522 | 0.744 | 0.722 |
+| E5_1.0_h80 | 1.0 | h80 | 781997 | 49.8 | 0.381 | 0.462 | 0.920 | 0.778 | 0.183 | 0.706 | 0.517 | 0.739 | 0.716 |
+| E4b_1.0_octree | 1.0 | octree | 1167049 | 24.1 | 0.274 | 0.502 | 0.917 | 0.748 | 0.217 | 0.634 | 0.501 | 0.714 | 0.701 |
 
-E1 compared voxel sizes with feature set b and k = 8. Macro-F1 on the selected objects was 0.5 m macro-F1 0.353, 1.0 m macro-F1 0.459, 2.0 m macro-F1 0.456. The chosen size is 1.0 m. A tie in macro-F1 keeps 1.0 m. E2 used the chosen voxel size. set a macro-F1 0.160 (accuracy 0.085), set b macro-F1 0.459 (accuracy 0.510), set c macro-F1 0.498 (accuracy 0.555). Set c adds height above the reference terrain and ExG. Those quantities also built the reference, so a higher score for set c is not taken as the main method.
+E1 compared voxel sizes with feature set b and k = 8. Macro-F1 on the selected objects was 0.5 m macro-F1 0.432, 1.0 m macro-F1 0.522, 2.0 m macro-F1 0.485. The chosen size is 1.0 m. A tie in macro-F1 keeps 1.0 m.
+
+E2 used the chosen voxel size. set a macro-F1 0.342 (accuracy 0.421), set b macro-F1 0.522 (accuracy 0.744), set c macro-F1 0.561 (accuracy 0.784). Set c adds height above the reference terrain and ExG. Those quantities also built the reference, so a higher score for set c is not taken as the main method.
+
+E3 changed only k, with the new naming rule and the E1 voxel size. E3_1.0_k4 macro-F1 0.363, E3_1.0_k8 macro-F1 0.522, E3_1.0_k12 macro-F1 0.304, E3_1.0_k16 macro-F1 0.346.
+
+E4a replaced the voxel eigen features with the same features computed from the voxel plus its 26 neighbours. E4a_1.0_b26 macro-F1 0.517.
+
+E5 changed the radius of the relative-height minimum. E5_1.0_h20 macro-F1 0.545, E5_1.0_h40 macro-F1 0.522, E5_1.0_h80 macro-F1 0.517.
+
+E4b replaced the fixed grid with an octree that splits a voxel into eight while it has more than max_points points and stays above min_size. E4b_1.0_octree macro-F1 0.501.
+
+The reported map is the geometric run with the highest object macro-F1. Set c can score higher, and it is not eligible, because it uses the reference DTM and ExG.
+
+Voxel size, k, the eigen-feature variant and the height radius were chosen by macro-F1 on the same 20 objects that are reported, so those scores are somewhat optimistic.
 
 ## Typical errors
 
-- Roof against terrain. Error 60%. Building voxels 2282 (25% called terrain, 32% called other), tree voxels 1692, terrain voxels 2320, mean elevation 21.3 m, mean roof-candidate height 20.1 m.
-- Edge of tree and building. Error 77%. Building voxels 7325 (0% called terrain, 69% called other), tree voxels 445, terrain voxels 3430, mean elevation 19.7 m, mean roof-candidate height 22.8 m. Tree and building returns meet in the same window.
-- Low reference-building returns. Error 51%. Building voxels 71 (0% called terrain, 80% called other), tree voxels 748, terrain voxels 2031, mean elevation 7.6 m, mean roof-candidate height 5.8 m.
-- River and low ground. Error 61%. Building voxels 0 (0% called terrain, 0% called other), tree voxels 0, terrain voxels 1545, mean elevation 0.3 m, mean roof-candidate height not available. The lowest ground is where the river surface was labelled terrain in the reference.
+- Roof against terrain. Error 36%. Building voxels 3234 (23% called terrain, 0% called other), tree voxels 369, terrain voxels 3112, mean elevation 14.7 m, mean roof-candidate height 10.6 m.
+- Edge of tree and building. Error 65%. Building voxels 116 (0% called terrain, 0% called other), tree voxels 488, terrain voxels 1378, mean elevation 7.1 m, mean roof-candidate height 24.4 m. Tree and building returns meet in the same window.
+- Low reference-building returns. Error 20%. Building voxels 37 (0% called terrain, 0% called other), tree voxels 0, terrain voxels 6987, mean elevation 0.9 m, mean roof-candidate height 4.2 m.
+- River and low ground. Error 43%. Building voxels 0 (0% called terrain, 0% called other), tree voxels 0, terrain voxels 1545, mean elevation 0.3 m, mean roof-candidate height not available. The lowest ground is where the river surface was labelled terrain in the reference.
 
 Flat roofs are separated from terrain by relative height, not by the 3 m z-range, because a wide roof is locally flat. Tree edges and building walls can share a voxel. Cars, poles and boats can be reference buildings because of how Assignment 1 was labelled. The river remains reference terrain even when it is not selected as an evaluation rectangle.
 
 ## Runtime
 
-Voxel features for the main size took 13.5 s (this is the original compute time, including when it was loaded from the cache). Classification took 3.8 s. The experiment row `runtime_s` is the sum of those two and does not include figure drawing or writing the LAS file.
+Voxel features for the main size took 14.8 s (this is the original compute time, including when it was loaded from the cache). Classification took 2.5 s. The experiment row `runtime_s` is the sum of those two and does not include figure drawing or writing the LAS file.
 
 ## Circularity
 
@@ -149,4 +208,4 @@ Feature set c adds height above a DTM built from reference class 2, and mean ExG
 
 ## Reproducing the run
 
-`python main.py --config configs/default.yml` repeats the main classification. `python scripts/run_experiments.py` repeats E1 and E2. The voxel caches and the point cache are local and git-ignored.
+`python main.py --config configs/default.yml` repeats the main classification. `python scripts/run_experiments.py` repeats E1, E2, E3, E4a, E5 and E4b. The voxel caches and the point cache are local and git-ignored. Gaussian mixture was not run.

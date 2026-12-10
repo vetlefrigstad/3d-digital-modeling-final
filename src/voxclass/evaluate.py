@@ -380,6 +380,23 @@ def score_predictions(reference: np.ndarray, predicted: np.ndarray) -> dict:
     }
 
 
+def balanced_sample(cloud: dict, objects: pd.DataFrame, cfg: dict) -> tuple[np.ndarray, int]:
+    """The same number of points from every object, so a large building does not dominate.
+
+    The count is the smallest object. Draws are without replacement and use the
+    evaluation seed, in object-id order, so every experiment sees the same points.
+    """
+    mapping = object_indices(cloud, objects, cfg)
+    keys = [key for key in sorted(mapping) if mapping[key].size]
+    if not keys:
+        raise RuntimeError("The evaluation objects contain no points.")
+    per_object = int(min(mapping[key].size for key in keys))
+    rng = np.random.default_rng(int(cfg["evaluation"]["seed"]))
+    parts = [rng.choice(mapping[key], size=per_object, replace=False) for key in keys]
+    log.info("Balanced sample: %d points from each of %d objects", per_object, len(keys))
+    return np.concatenate(parts), per_object
+
+
 def metrics_frame(score: dict) -> pd.DataFrame:
     labels = score["labels"]
     matrix = np.asarray(score["confusion"], dtype=int)

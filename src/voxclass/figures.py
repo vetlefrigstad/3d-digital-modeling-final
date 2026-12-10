@@ -580,6 +580,32 @@ def plot_experiments(frame: pd.DataFrame, path: Path) -> None:
     _save(fig, path)
 
 
+def plot_extra_experiments(frame: pd.DataFrame, path: Path) -> None:
+    """E3, E4 and E5. Figure 11 keeps the original voxel-size and feature-set comparison."""
+    if frame is None or frame.empty:
+        return
+    wanted = [name for name in ("E3", "E4a", "E5", "E4b") if (frame["experiment"] == name).any()]
+    if not wanted:
+        return
+    fig, axes = plt.subplots(1, len(wanted), figsize=(4.2 * len(wanted), 4.2), constrained_layout=True, squeeze=False)
+    classes = ("terrain", "building", "tree")
+    colors = {"terrain": CLASS_COLORS[CLASS_TERRAIN], "building": CLASS_COLORS[CLASS_BUILDING], "tree": CLASS_COLORS[CLASS_TREE]}
+    for ax, experiment in zip(axes[0], wanted):
+        part = frame[frame["experiment"] == experiment]
+        x = np.arange(len(part))
+        width = 0.25
+        for offset, name in enumerate(classes):
+            ax.bar(x + (offset - 1) * width, part[f"f1_{name}"], width=width, color=colors[name], label=name)
+        ax.plot(x, part["macro_f1"], color="black", marker="o", linewidth=1.2, label="macro-F1")
+        ax.set_xticks(x, [str(value) for value in part["run_id"]], rotation=30, ha="right")
+        ax.set_ylim(0, 1)
+        ax.set_ylabel("F1")
+        ax.set_title(experiment)
+        ax.legend(fontsize=7)
+    fig.suptitle("Later experiments. The main method is the highest macro-F1, excluding the circular set c.")
+    _save(fig, path)
+
+
 def write_all_figures(cloud, result, voxel_sets, experiments, figures_dir: Path, cfg: dict) -> list[dict]:
     figures_dir = Path(figures_dir)
     figures_dir.mkdir(parents=True, exist_ok=True)
@@ -601,4 +627,5 @@ def write_all_figures(cloud, result, voxel_sets, experiments, figures_dir: Path,
     notes = plot_errors(cloud, voxels, result["point_pred"], figures_dir / "09_errors.png", limit)
     plot_confusion(result["objects_score"], result["tile_score"], figures_dir / "10_confusion.png")
     plot_experiments(experiments, figures_dir / "11_experiments.png")
+    plot_extra_experiments(experiments, figures_dir / "12_extra_experiments.png")
     return notes

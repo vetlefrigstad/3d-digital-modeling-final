@@ -61,6 +61,40 @@ def _largest_off_diagonal(score: dict) -> str:
     )
 
 
+BEFORE = {
+    "macro_f1": 0.459,
+    "accuracy": 0.510,
+    "tile_accuracy": 0.548,
+    "terrain_f1": 0.420,
+    "building_f1": 0.666,
+    "building_recall": 0.510,
+    "tree_f1": 0.290,
+    "h_rel": 6.85,
+    "other_clusters": "4 of 8",
+}
+
+
+def _before_after(objects_score: dict, tile_score: dict, height: dict, mapping: list[dict]) -> str:
+    other = sum(1 for row in mapping if row["class_name"] == "other")
+    after_h = height.get("h_rel_after")
+    rows = [
+        ["object macro-F1", _f3(BEFORE["macro_f1"]), _f3(objects_score["macro_f1"])],
+        ["object accuracy", _f3(BEFORE["accuracy"]), _f3(objects_score["overall_accuracy"])],
+        ["tile accuracy", _f3(BEFORE["tile_accuracy"]), _f3(tile_score["overall_accuracy"])],
+        ["terrain F1", _f3(BEFORE["terrain_f1"]), _f3(objects_score["per_class"]["terrain"]["f1"])],
+        ["building F1", _f3(BEFORE["building_f1"]), _f3(objects_score["per_class"]["building"]["f1"])],
+        ["building recall", _f3(BEFORE["building_recall"]), _f3(objects_score["per_class"]["building"]["recall"])],
+        ["tree F1", _f3(BEFORE["tree_f1"]), _f3(objects_score["per_class"]["tree"]["f1"])],
+        [
+            "terrain mean h_rel (m)",
+            _f3(BEFORE["h_rel"]),
+            "n/a" if after_h is None else f"{float(after_h):.2f}",
+        ],
+        ["clusters named other", BEFORE["other_clusters"], f"{other} of {len(mapping)}"],
+    ]
+    return _table(["", "before", "after"], rows)
+
+
 def _experiment_observations(frame: pd.DataFrame, chosen_size: float) -> str:
     if frame is None or frame.empty:
         return "E1 and E2 were not available when this summary was written."
@@ -85,7 +119,38 @@ def _experiment_observations(frame: pd.DataFrame, chosen_size: float) -> str:
             "Set c adds height above the reference terrain and ExG. Those quantities also built the reference, "
             "so a higher score for set c is not taken as the main method."
         )
-    return " ".join(bits)
+    for experiment, sentence in (
+        (
+            "E3",
+            "E3 changed only k, with the new naming rule and the E1 voxel size. ",
+        ),
+        (
+            "E4a",
+            "E4a replaced the voxel eigen features with the same features computed from the voxel plus its 26 neighbours. ",
+        ),
+        (
+            "E5",
+            "E5 changed the radius of the relative-height minimum. ",
+        ),
+        (
+            "E4b",
+            "E4b replaced the fixed grid with an octree that splits a voxel into eight while it has more than max_points points and stays above min_size. ",
+        ),
+    ):
+        part = frame[frame["experiment"] == experiment]
+        if part.empty:
+            continue
+        listed = ", ".join(f"{row.run_id} macro-F1 {_f3(row.macro_f1)}" for row in part.itertuples(index=False))
+        bits.append(sentence + listed + ".")
+    bits.append(
+        "The reported map is the geometric run with the highest object macro-F1. "
+        "Set c can score higher, and it is not eligible, because it uses the reference DTM and ExG."
+    )
+    bits.append(
+        "Voxel size, k, the eigen-feature variant and the height radius were chosen by macro-F1 on the same 20 objects "
+        "that are reported, so those scores are somewhat optimistic."
+    )
+    return "\n\n".join(bits)
 
 
 def write_summary(path: Path, context: dict) -> None:
@@ -125,6 +190,31 @@ def write_summary(path: Path, context: dict) -> None:
     notes = context["selection_notes"]
     error_lines = context.get("error_notes") or []
     error_text = "\n".join(f"- {item['note']}" for item in error_lines) or "- No error window was retained."
+    height = context.get("height") or {}
+    before_h = height.get("h_rel_before")
+    after_h = height.get("h_rel_after")
+    height_sentence = "The terrain-cluster mean relative height was not available for this run."
+    if before_h is not None and after_h is not None:
+        height_sentence = (
+            f"On the voxels named terrain, mean relative height was {float(before_h):.2f} m "
+            f"with the raw minimum and {float(after_h):.2f} m after replacing cells more than "
+            f"{float(neighbourhood.get('outlier_gap_m', 1.5)):.1f} m below their 3×3 median "
+            f"({int(context.get('n_low_outliers') or 0)} cells replaced, "
+            f"{int(height.get('n_voxels') or 0)} terrain voxels). "
+            "The 3×3 median removes scattered pits. It does not remove the river, which is wider than 3 m, "
+            f"so a {float(neighbourhood['height_radius_m']):.0f} m window that reaches the river still keeps terrain a few metres above that minimum."
+        )
+    balanced = context.get("balanced_score")
+    per_object = context.get("balanced_per_object")
+    balanced_text = "The balanced object sample was not computed for this run."
+    if isinstance(balanced, dict):
+        balanced_text = (
+            f"Each of the 60 objects contributes {int(per_object) if per_object else 'the same number of'} "
+            f"randomly drawn points (seed {int(cfg['evaluation']['seed'])}, without replacement). "
+            f"Overall accuracy {_f3(balanced['overall_accuracy'])}. Macro-F1 {_f3(balanced['macro_f1'])}. "
+            f"Points in the sample: {balanced['n_points']}.\n\n"
+            f"{_class_table(balanced)}\n\n{_confusion_table(balanced)}"
+        )
     experiments = context.get("experiments")
     experiment_table = "_No experiment table._"
     if isinstance(experiments, pd.DataFrame) and not experiments.empty:
@@ -142,9 +232,11 @@ def write_summary(path: Path, context: dict) -> None:
             "recall tree",
             "macro-F1",
             "accuracy",
+            "balanced macro-F1",
         ]
         rows = []
         for row in experiments.itertuples(index=False):
+            balanced_f1 = getattr(row, "macro_f1_balanced", None)
             rows.append(
                 [
                     row.run_id,
@@ -160,6 +252,7 @@ def write_summary(path: Path, context: dict) -> None:
                     _f3(row.recall_tree),
                     _f3(row.macro_f1),
                     _f3(row.oa_objects),
+                    "" if balanced_f1 is None or (isinstance(balanced_f1, float) and not np.isfinite(balanced_f1)) else _f3(balanced_f1),
                 ]
             )
         experiment_table = _table(headers, rows)
@@ -180,7 +273,7 @@ The Assignment 1 reference was built from height above ground and an excess-gree
 
 Voxel size {float(cfg["voxel"]["size"]):.1f} m was selected from E1 by macro-F1 of terrain, building and tree. A numerical tie keeps 1.0 m. Voxels with fewer than {int(cfg["voxel"]["min_points"])} points are sparse and receive the label of the nearest valid centroid, so every point has a prediction.
 
-Relative height is the voxel centroid z minus the minimum z inside {float(neighbourhood["height_radius_m"]):.0f} m, from a minimum filter on a {float(neighbourhood["raster_m"]):.0f} m minimum-z raster. Empty raster cells are +inf and do not win the minimum. A 1 m column under a roof has no laser returns, so a column feature would make a flat roof look like terrain. The wider window still sees the street.
+Relative height is the voxel centroid z minus the minimum z inside {float(neighbourhood["height_radius_m"]):.0f} m, from a minimum filter on a {float(neighbourhood["raster_m"]):.0f} m minimum-z raster. Before that filter, a cell more than {float(neighbourhood.get("outlier_gap_m", 1.5)):.1f} m below the median of its finite 3×3 neighbours is replaced by that median. Empty raster cells are +inf and do not win the minimum. A 1 m column under a roof has no laser returns, so a column feature would make a flat roof look like terrain. The wider window still sees the street. {height_sentence}
 
 2D z-range is the maximum z minus the minimum z inside a vertical cylinder of radius {float(neighbourhood["cylinder_radius_m"]):.0f} m, again on the 1 m raster. The 3D/2D density ratio is the number of points in a sphere of that radius divided by the number of points in the vertical cylinder. The sphere count is a sum over 1 m bins, not an exact point query.
 
@@ -192,7 +285,7 @@ k-means (k = {int(cfg["classify"]["k"])}, `n_init` = 10, seed {int(cfg["classify
 
 Clustering features for the main run (set {main["feature_set"]}): {", ".join(context["clustering_features"])}.
 
-Naming features, the same in E1 and in E2a–c: {", ".join(NAMING_FEATURES)}. High and low are the two sides of the largest gap in the sorted cluster means. A fixed quantile cut through the elevated group, because tree crowns sit slightly above roofs, and left the roof cluster unnamed. The gap follows the break between ground and everything above it. A feature with no gap of at least a fifth of its range is not used as high or low. Height above the reference DTM and ExG are not naming features. In E2c they change the clusters only.
+Naming features, the same in every experiment: {", ".join(NAMING_FEATURES)}. High and low are the two sides of the largest gap in the sorted cluster means. A feature with no gap of at least a fifth of its range is not used as high or low. The order is fixed: low relative height and low slope names terrain; high scattering or omnivariance names a tree; low vegetation is used only when a low cluster is clearly rough and not steep; every other cluster is a building. A slope near 0.31 rad (18°) is described as a roof pitch. A wall requires a slope of at least 45°. Linearity is included because a 1 m roof voxel is often linear along the scan lines rather than planar. Height above the reference DTM and ExG are not naming features. In E2c they change the clusters only. No cluster is left as other.
 
 Sum of eigenvalues, omnivariance and the plane residual are log-transformed before the z-score. The other clustering features are z-scored as they are.
 
@@ -228,6 +321,18 @@ Overall accuracy {_f3(objects_score["overall_accuracy"])}. Macro-F1 {_f3(objects
 
 {_largest_off_diagonal(objects_score)}
 
+## Before and after the naming and height changes
+
+The before column is the previous main run (1.0 m voxels, feature set b, k = 8, gap naming that could leave a cluster as other, raw 40 m minimum). The after column is this run.
+
+{_before_after(objects_score, tile_score, height, context["mapping"])}
+
+## Balanced object scores
+
+Point-based scores above give a large building more weight than a tree. This secondary score gives every selected object the same number of points.
+
+{balanced_text}
+
 ## Scores on the whole point set
 
 Overall accuracy {_f3(tile_score["overall_accuracy"])}. Macro-F1 {_f3(tile_score["macro_f1"])}. This is a secondary result. The 20 objects are the evaluation the assignment asks for.
@@ -258,7 +363,7 @@ Feature set c adds height above a DTM built from reference class 2, and mean ExG
 
 ## Reproducing the run
 
-`python main.py --config configs/default.yml` repeats the main classification. `python scripts/run_experiments.py` repeats E1 and E2. The voxel caches and the point cache are local and git-ignored.
+`python main.py --config configs/default.yml` repeats the main classification. `python scripts/run_experiments.py` repeats E1, E2, E3, E4a, E5 and E4b. The voxel caches and the point cache are local and git-ignored. Gaussian mixture was not run.
 """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

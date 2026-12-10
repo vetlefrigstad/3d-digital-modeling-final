@@ -33,16 +33,13 @@ def pack_keys(ix, iy, iz, nx: int, ny: int) -> np.ndarray:
     return ix + np.int64(nx) * (iy + np.int64(ny) * iz)
 
 
-def voxelize(x, y, z, delta: float, min_points: int = 5) -> dict:
-    """Group points into voxels and return per-voxel counts, centroids and covariance sums."""
+def _from_groups(x, y, z, inverse: np.ndarray, ijk: np.ndarray, delta: float, min_points: int) -> dict:
+    """Counts, centroids and population covariance for an existing point-to-voxel index."""
+    inverse = np.asarray(inverse, dtype=np.int32)
+    n_vox = int(inverse.max()) + 1 if inverse.size else 0
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     z = np.asarray(z, dtype=np.float64)
-    ix, iy, iz, nx, ny = voxel_indices(x, y, z, delta)
-    keys = pack_keys(ix, iy, iz, nx, ny)
-    unique_keys, inverse = np.unique(keys, return_inverse=True)
-    inverse = inverse.astype(np.int32, copy=False)
-    n_vox = int(unique_keys.size)
     n = np.bincount(inverse, minlength=n_vox).astype(np.int32)
     sx = np.bincount(inverse, weights=x, minlength=n_vox)
     sy = np.bincount(inverse, weights=y, minlength=n_vox)
@@ -74,9 +71,6 @@ def voxelize(x, y, z, delta: float, min_points: int = 5) -> dict:
     cov[:, 0, 1] = cov[:, 1, 0] = cxy
     cov[:, 0, 2] = cov[:, 2, 0] = cxz
     cov[:, 1, 2] = cov[:, 2, 1] = cyz
-    ix_u = (unique_keys % np.int64(nx)).astype(np.int32)
-    iy_u = ((unique_keys // np.int64(nx)) % np.int64(ny)).astype(np.int32)
-    iz_u = (unique_keys // (np.int64(nx) * np.int64(ny))).astype(np.int32)
     valid = n >= int(min_points)
     log.info(
         "Voxels at %.2f m: %d occupied, %d with >= %d points",
@@ -91,8 +85,68 @@ def voxelize(x, y, z, delta: float, min_points: int = 5) -> dict:
         "count": n,
         "centroid": centroid.astype(np.float64),
         "cov": cov,
-        "ijk": np.column_stack((ix_u, iy_u, iz_u)),
+        "ijk": np.asarray(ijk, dtype=np.int32),
         "valid": valid,
-        "nx": nx,
-        "ny": ny,
+        "nx": int(np.max(ijk[:, 0])) + 1 if n_vox else 1,
+        "ny": int(np.max(ijk[:, 1])) + 1 if n_vox else 1,
     }
+
+
+def voxelize(x, y, z, delta: float, min_points: int = 5) -> dict:
+    """Group points into voxels and return per-voxel counts, centroids and covariance sums."""
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    z = np.asarray(z, dtype=np.float64)
+    ix, iy, iz, nx, ny = voxel_indices(x, y, z, delta)
+    keys = pack_keys(ix, iy, iz, nx, ny)
+    _unique_keys, inverse = np.unique(keys, return_inverse=True)
+    inverse = inverse.astype(np.int32, copy=False)
+    order = np.argsort(inverse, kind="mergesort")
+    first = np.zeros(int(inverse.max()) + 1, dtype=np.int64)
+    first[inverse[order]] = order
+    ijk = np.column_stack((ix[first], iy[first], iz[first]))
+    return _from_groups(x, y, z, inverse, ijk, delta, min_points)
+
+
+def octree_voxelize(x, y, z, base_delta: float, min_points: int, max_points: int, min_size: float) -> dict:
+    """Split a fixed voxel into eight while it holds more than max_points and stays above min_size."""
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    z = np.asarray(z, dtype=np.float64)
+    delta = float(base_delta)
+    ix, iy, iz, nx, ny = voxel_indices(x, y, z, delta)
+    key = pack_keys(ix, iy, iz, nx, ny).astype(np.int64, copy=True)
+    splits = 0
+    while delta * 0.5 >= float(min_size) - 1e-9:
+        _unique, inverse, counts = np.unique(key, return_inverse=True, return_counts=True)
+        split_point = counts[inverse] > int(max_points)
+        if not np.any(split_point):
+            break
+        half = delta * 0.5
+        parent_x = np.floor(x[split_point] / delta).astype(np.int64)
+        parent_y = np.floor(y[split_point] / delta).astype(np.int64)
+        parent_z = np.floor(z[split_point] / delta).astype(np.int64)
+        child_x = np.floor(x[split_point] / half).astype(np.int64)
+        child_y = np.floor(y[split_point] / half).astype(np.int64)
+        child_z = np.floor(z[split_point] / half).astype(np.int64)
+        bit_x = np.clip(child_x - 2 * parent_x, 0, 1)
+        bit_y = np.clip(child_y - 2 * parent_y, 0, 1)
+        bit_z = np.clip(child_z - 2 * parent_z, 0, 1)
+        octant = bit_x + 2 * bit_y + 4 * bit_z
+        key *= 8
+        key[split_point] += octant
+        delta = half
+        splits += 1
+    _unique, inverse = np.unique(key, return_inverse=True)
+    inverse = inverse.astype(np.int32, copy=False)
+    grouped = _from_groups(x, y, z, inverse, np.zeros((int(inverse.max()) + 1, 3), dtype=np.int32), float(base_delta), min_points)
+    grouped["min_size"] = float(delta)
+    grouped["octree_splits"] = int(splits)
+    log.info(
+        "Octree from %.2f m stopped at %.2f m after %d splits (max_points %d)",
+        float(base_delta),
+        delta,
+        splits,
+        int(max_points),
+    )
+    return grouped
