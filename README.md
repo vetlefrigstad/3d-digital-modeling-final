@@ -56,7 +56,7 @@ python scripts/export_for_cloudcompare.py
 | E4b | octree against the fixed grid |
 | E5 | relative-height radius 20, 40 and 80 m |
 
-`python scripts/run_final_round.py` scores those variants again, plus echo features, one pass of 26-neighbour label smoothing, and eigen features taken from the 2 m parent voxel. It draws a separate tuning set (seed 7, at least 30 m from the original 60 objects) and chooses on that set. The original 60 objects are then a test set. Figures 01–12 and `results/classified.las` stay the published baseline without echo features. Figure 13 compares that baseline with the kept map.
+`python scripts/run_final_round.py` scores those variants again, plus echo features, one pass of 26-neighbour label smoothing, and eigen features taken from the 2 m parent voxel. It draws a separate tuning set (seed 7, at least 30 m from the original 60 objects) and chooses on that set. The original 60 objects are then a test set. Figures 03–10 and `results/classified.las` are the kept run. Figures 11–12 remain the E1–E5 comparison. Figure 13 compares the set-b baseline with the kept map.
 
 In CloudCompare, open `results/classified.las` and colour by `pred`. The fields are:
 
@@ -85,7 +85,7 @@ Terrain rectangles must contain at least 90% reference terrain and at least 20 p
 
 ## Result
 
-The kept map is 1.0 m voxels, k = 8, a 20 m radius on the robust minimum-z raster, and feature set b+echo. It was chosen on a tuning set of 20 objects per class (seed 7). On the original 60 test objects its object-balanced macro-F1 is 0.754, against 0.730 for the baseline without echo. Point-based macro-F1 on that test set is 0.547, against 0.545 for the baseline. Echo plus smoothing scored 0.776 on the tuning set, which is 0.015 above echo, so the simpler echo model is kept. Set c is not eligible. The baseline sections of `results/results_summary.md` still report the earlier point-based macro-F1 of 0.545. Those E1–E5 settings were chosen on the objects that are now the test set, so those older scores are somewhat optimistic.
+The kept map is 1.0 m voxels, k = 8, a 20 m radius on the robust minimum-z raster, and feature set b+echo. A cluster with a high `multi_return_frac` is named tree. That naming rule was kept because, on the tuning set, object-balanced macro-F1 rose from 0.761 to 0.781. On the original 60 test objects the object-balanced macro-F1 is 0.772, against 0.730 for the baseline without echo. Point-based macro-F1 on that test set is 0.546, against 0.545 for the baseline. Set c is not eligible. Gains of about 0.02 are close to sampling noise, so improvements of that size are small. E1–E5 were chosen on the objects that are now the test set, so those older scores are somewhat optimistic.
 
 ## Credits
 

@@ -17,3 +17,6 @@
 #
 # Clustering can use a smaller or larger set (E2a, E2b, E2c, 26-neighbour eigen features).
 # Height above the reference DTM and ExG are never used to name a cluster.
+# When features.echo_naming is true, one more rule sits after terrain and
+# before the building fallback: high multi_return_frac, from the same gap
+# split as the other naming features, names the cluster tree.

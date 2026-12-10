@@ -23,9 +23,9 @@ neighbourhood:
   outlier_gap_m: 1.5
 
 features:
-  # b+echo won the tuning-set check. Figures 01-12 and classified.las are the set-b baseline.
   set: b+echo
   neighbour_eigen: false
+  echo_naming: true
 
 classify:
   k: 8

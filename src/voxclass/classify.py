@@ -197,35 +197,46 @@ def _building_reason(values: dict, high: dict) -> str:
     )
 
 
-def name_clusters(features: dict, cluster_id: np.ndarray) -> list[dict]:
+def name_clusters(features: dict, cluster_id: np.ndarray, echo_naming: bool = False) -> list[dict]:
     """Name every cluster from geometric means. Nothing is left as other.
 
     Order, first match wins: low relative height and low slope is terrain;
-    high scattering or omnivariance, relative to the other clusters, is a tree;
-    low vegetation only when the cluster is clearly low, rough and not steep;
-    every remaining cluster is a building. Reference labels are not read.
+    when echo naming is on, a high multi_return_frac is a tree; high scattering
+    or omnivariance, relative to the other clusters, is a tree; low vegetation
+    only when the cluster is clearly low, rough and not steep; every remaining
+    cluster is a building. Reference labels are not read. The echo gap uses the
+    same rule as the other naming features.
     """
+    names = list(NAMING_FEATURES)
+    if "multi_return_frac" in features:
+        names.append("multi_return_frac")
     ids = [int(item) for item in np.unique(cluster_id[cluster_id >= 0])]
-    means = {name: [] for name in NAMING_FEATURES}
+    means = {name: [] for name in names}
     counts = []
     for cid in ids:
         mask = cluster_id == cid
         counts.append(int(mask.sum()))
-        for name in NAMING_FEATURES:
+        for name in names:
             column = features[name][mask]
             means[name].append(float(np.nanmean(column)) if np.isfinite(column).any() else float("nan"))
     arrays = {name: np.asarray(values, dtype=np.float64) for name, values in means.items()}
     flags = {name: _gap_groups(values) for name, values in arrays.items()}
     records = []
     for index, cid in enumerate(ids):
-        high = {name: bool(flags[name][1][index]) for name in NAMING_FEATURES}
-        low = {name: bool(flags[name][0][index]) for name in NAMING_FEATURES}
-        values = {name: float(arrays[name][index]) for name in NAMING_FEATURES}
+        high = {name: bool(flags[name][1][index]) for name in names}
+        low = {name: bool(flags[name][0][index]) for name in names}
+        values = {name: float(arrays[name][index]) for name in names}
         if low["h_rel"] and low["slope"]:
             code = CLASS_TERRAIN
             reason = (
                 f"low relative height ({_fmt(values['h_rel'])} m) and low slope "
                 f"({_fmt(values['slope'])} rad) → terrain"
+            )
+        elif echo_naming and high.get("multi_return_frac", False):
+            code = CLASS_TREE
+            reason = (
+                f"high multi_return_frac ({_fmt(values['multi_return_frac'])}) "
+                "relative to the other clusters → tree"
             )
         elif high["scattering"] or high["omnivariance"]:
             code = CLASS_TREE
@@ -249,7 +260,7 @@ def name_clusters(features: dict, cluster_id: np.ndarray) -> list[dict]:
             "class_name": CLASS_NAME[code],
             "n_voxels": counts[index],
             "reason": reason,
-            "means": {name: None if not np.isfinite(arrays[name][index]) else float(arrays[name][index]) for name in NAMING_FEATURES},
+            "means": {name: None if not np.isfinite(arrays[name][index]) else float(arrays[name][index]) for name in names},
         }
         records.append(row)
     return records
@@ -327,7 +338,8 @@ def write_mapping(path, feature_set: str, clustering_features: list[str], mappin
         "k": int(k),
         "kmeans_sample_size": int(sample_size),
         "clustering_features": clustering_features,
-        "naming_features": list(NAMING_FEATURES),
+        "naming_features": list(NAMING_FEATURES)
+        + (["multi_return_frac"] if any("multi_return_frac" in str(row.get("reason", "")) for row in mapping) else []),
         "naming_rule": (
             "Every cluster is named from the gap in the cluster means, in this order: "
             "low relative height and low slope → terrain; high scattering or omnivariance "
@@ -335,6 +347,11 @@ def write_mapping(path, feature_set: str, clustering_features: list[str], mappin
             "A slope of about 0.31 rad (18°) is a roof pitch, not a wall. "
             "Linearity is a naming feature because scan lines make roof voxels linear. "
             "Reference labels are not used."
+            + (
+                " When echo naming is on, high multi_return_frac uses the same gap and names a tree after terrain and before the building fallback."
+                if any("multi_return_frac" in str(row.get("reason", "")) for row in mapping)
+                else ""
+            )
         ),
         "clusters": mapping,
         "reference_diagnostic": diagnostic,

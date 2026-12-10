@@ -45,12 +45,17 @@ def _save(fig, path: Path) -> None:
     log.info("Wrote %s", path)
 
 
+def _plain_ticks(ax) -> None:
+    ax.ticklabel_format(useOffset=False, style="plain")
+
+
 def _style_map(ax) -> None:
     ax.set_aspect("equal", adjustable="box")
     ax.set_xlabel("Easting (m)")
     ax.set_ylabel("Northing (m)")
     ax.tick_params(axis="x", labelrotation=25)
     ax.xaxis.set_major_locator(plt.MaxNLocator(4))
+    _plain_ticks(ax)
 
 
 def _sample(n: int, limit: int, seed: int) -> np.ndarray:
@@ -175,20 +180,27 @@ def plot_feature_maps(voxels: dict, path: Path, limit: int) -> None:
         ("slope", "Slope (rad)"),
         ("z_range", "2D z-range (m)"),
         ("h_rel", "Relative height (m)"),
+        ("multi_return_frac", "Multi-return fraction"),
+        ("nonlast_frac", "Non-last return fraction"),
     ]
     valid = voxels["valid"]
     ex, ey, _ = absolute_centroids(voxels)
     ex, ey = ex[valid], ey[valid]
     take = _sample(ex.size, limit, 1)
-    fig, axes = plt.subplots(2, 3, figsize=(14, 8), constrained_layout=True)
-    for ax, (key, title) in zip(axes.ravel(), names):
+    fig, axes = plt.subplots(2, 4, figsize=(16, 8), constrained_layout=True)
+    panels = list(axes.ravel())
+    for ax, (key, title) in zip(panels, names):
+        if key not in voxels["features"]:
+            ax.axis("off")
+            continue
         values = voxels["features"][key][valid][take]
         scatter = ax.scatter(ex[take], ey[take], c=values, s=1, cmap="cividis", linewidths=0, rasterized=True)
         _style_map(ax)
         ax.set_title(title)
         fig.colorbar(scatter, ax=ax, fraction=0.046, pad=0.04)
-    axes.ravel()[-1].axis("off")
-    fig.suptitle("Geometric features at voxel centroids")
+    for ax in panels[len(names) :]:
+        ax.axis("off")
+    fig.suptitle("Geometric and echo features at voxel centroids")
     _save(fig, path)
 
 
@@ -257,6 +269,7 @@ def plot_before_after(before: dict, after: dict, path: Path, before_title: str, 
     """Two classification maps. `before` is the published baseline and is not replaced."""
     fig, axes = plt.subplots(1, 2, figsize=(12.5, 6), constrained_layout=True)
     codes = [CLASS_LOW, CLASS_TERRAIN, CLASS_BUILDING, CLASS_TREE, CLASS_OTHER]
+    point_size = 1
     for ax, voxels, title in ((axes[0], before, before_title), (axes[1], after, after_title)):
         ex, ey, _ = absolute_centroids(voxels)
         take = _sample(ex.size, limit, 3)
@@ -268,7 +281,7 @@ def plot_before_after(before: dict, after: dict, path: Path, before_title: str, 
             ax.scatter(
                 ex[take][keep],
                 ey[take][keep],
-                s=1,
+                s=point_size,
                 c=CLASS_COLORS[code],
                 linewidths=0,
                 rasterized=True,
@@ -323,6 +336,7 @@ def _paired_objects(cloud, indices, predicted, objects, kind: str, path: Path) -
             ax.set_aspect("equal", adjustable="box")
             ax.set_title(f"{record.object_id}  {title}", fontsize=8)
             ax.tick_params(labelbottom=False, labelleft=False, bottom=False, left=False)
+            _plain_ticks(ax)
         ax_ref.set_ylabel("Northing (m)", fontsize=8)
     for grid_row in range(n_rows):
         for grid_col in range(per_row * 2):
@@ -541,6 +555,7 @@ def plot_errors(cloud: dict, voxels: dict, predicted: np.ndarray, path: Path, li
             ax.set_ylabel("Northing (m)", fontsize=8)
         ax.set_title(role, fontsize=9)
         ax.tick_params(labelsize=7)
+        _plain_ticks(ax)
         notes.append(
             {
                 "role": role,

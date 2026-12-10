@@ -183,7 +183,7 @@ def classify_voxels(voxels: dict, cfg: dict, feature_set: str, features: dict | 
         int(cfg["classify"]["sample_size"]),
         int(cfg["classify"]["seed"]),
     )
-    mapping = name_clusters(used, cluster)
+    mapping = name_clusters(used, cluster, echo_naming=bool(cfg.get("features", {}).get("echo_naming", False)))
     diagnostic = reference_diagnostic(cluster, voxels["majority"], mapping)
     pred = apply_names(cluster, mapping)
     fill_sparse(cluster, pred, voxels["centroid"], voxels["valid"])
