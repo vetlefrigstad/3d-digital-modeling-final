@@ -1,9 +1,0 @@
-{
-  "version": 1,
-  "n_points": 21636394,
-  "notes": {
-    "building": "232 components; area 50\u20135000 m\u00b2 (113 components)",
-    "tree": "654 components; area 5\u2013200 m\u00b2 (450 components)",
-    "terrain": "terrain fraction \u2265 0.90 and density \u2265 20 points/m\u00b2 (628 rectangles)"
-  }
-}

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -364,6 +365,13 @@ def main() -> None:
             "The echo-naming variant is not scored on the test set."
         )
     decision += " Gains of about 0.02 are close to sampling noise, so improvements of that size are small."
+    if keep_rule:
+        text = re.sub(
+            r"The highest tuning score is \+echo\+smoothing at [0-9.]+\. The kept method is \+echo because[^\n]*\n+",
+            "",
+            text,
+            count=1,
+        )
     old_end = "Figure `figures/13_before_after.png` shows the published baseline on the left and the kept configuration on the right. Figures 01–12 and `results/classified.las` are still that published baseline."
     new_end = (
         decision
@@ -381,6 +389,23 @@ def main() -> None:
             f"(6800 cells replaced, {height['n_voxels']} terrain voxels).",
         )
     (results / "results_summary.md").write_text(text, encoding="utf-8")
+    (results / "final_choice.json").write_text(
+        json.dumps(
+            {
+                "chosen": kept_name,
+                "tune_balanced": float(tune_bal["macro_f1"]),
+                "test_balanced": float(test_bal["macro_f1"]),
+                "tune_point": float(tune_point["macro_f1"]),
+                "test_point": float(test_point["macro_f1"]),
+                "decision": decision,
+                "tuning_per_object": int(_tune_per),
+                "test_per_object": int(test_per),
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
 
     cfg_path = resolve("configs/default.yml")
     cfg_text = cfg_path.read_text(encoding="utf-8")

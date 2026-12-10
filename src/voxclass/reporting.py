@@ -257,6 +257,11 @@ def write_summary(path: Path, context: dict) -> None:
             )
         experiment_table = _table(headers, rows)
 
+    if bool(cfg.get("features", {}).get("echo_naming", False)):
+        reported_line = "The reported classification uses set b+echo with the echo naming rule."
+    else:
+        reported_line = "The reported classification uses set b."
+
     text = f"""# Results summary
 
 Public repository: {context["repo_url"]}
@@ -359,7 +364,7 @@ Voxel features for the main size took {float(main["voxel_seconds"]):.1f} s (this
 
 ## Circularity
 
-Feature set c adds height above a DTM built from reference class 2, and mean ExG from the 8-bit colour (`2G - R - B` after shifting the uint16 channels down by 8 bits). The reference itself used height above ground and ExG. Set c is an extra comparison. The reported classification uses set b.
+Feature set c adds height above a DTM built from reference class 2, and mean ExG from the 8-bit colour (`2G - R - B` after shifting the uint16 channels down by 8 bits). The reference itself used height above ground and ExG. Set c is an extra comparison. {reported_line}
 
 ## Reproducing the run
 

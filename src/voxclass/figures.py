@@ -98,18 +98,22 @@ def resolve_zoom(cloud: dict, cfg: dict) -> dict:
     return {"xmin": cx - width / 2, "xmax": cx + width / 2, "ymin": cy - height / 2, "ymax": cy + height / 2}
 
 
-def plot_flowchart(path: Path) -> None:
+def plot_flowchart(path: Path, cfg: dict | None = None) -> None:
+    neighbourhood = (cfg or {}).get("neighbourhood") or {}
+    height_radius = float(neighbourhood.get("height_radius_m", 20.0))
+    cylinder_radius = float(neighbourhood.get("cylinder_radius_m", 3.0))
     steps = [
         "Read the LAS tile and the Assignment 1 class",
         "Group points into fixed-size voxels",
         "Eigen features from the voxel covariance",
-        "Relative height (40 m) and cylinder features (3 m)",
+        f"Relative height ({height_radius:.0f} m) and cylinder features ({cylinder_radius:.0f} m)",
+        "Echo features: multi_return_frac and nonlast_frac",
         "k-means on a sample of valid voxels",
-        "Name clusters with geometric rules",
+        "Name clusters from geometry; high multi_return_frac is tree",
         "Give every point the label of its voxel",
         "Score 20 objects per class",
     ]
-    fig, ax = plt.subplots(figsize=(8.2, 10))
+    fig, ax = plt.subplots(figsize=(8.2, 11.2))
     ax.set_xlim(0, 10)
     ax.set_ylim(0, len(steps) + 0.4)
     ax.axis("off")
@@ -654,7 +658,7 @@ def write_all_figures(cloud, result, voxel_sets, experiments, figures_dir: Path,
     figures_dir.mkdir(parents=True, exist_ok=True)
     limit = int((cfg.get("figures") or {}).get("overview_sample", 200000))
     zoom = resolve_zoom(cloud, cfg)
-    plot_flowchart(figures_dir / "01_flowchart.png")
+    plot_flowchart(figures_dir / "01_flowchart.png", cfg)
     if voxel_sets:
         plot_voxelization(voxel_sets, zoom, figures_dir / "02_voxelization.png")
     voxels = result["voxels"]
