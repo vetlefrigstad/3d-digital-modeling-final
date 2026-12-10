@@ -253,6 +253,34 @@ def plot_overview(voxels: dict, path: Path, limit: int) -> None:
     _save(fig, path)
 
 
+def plot_before_after(before: dict, after: dict, path: Path, before_title: str, after_title: str, limit: int = 200000) -> None:
+    """Two classification maps. `before` is the published baseline and is not replaced."""
+    fig, axes = plt.subplots(1, 2, figsize=(12.5, 6), constrained_layout=True)
+    codes = [CLASS_LOW, CLASS_TERRAIN, CLASS_BUILDING, CLASS_TREE, CLASS_OTHER]
+    for ax, voxels, title in ((axes[0], before, before_title), (axes[1], after, after_title)):
+        ex, ey, _ = absolute_centroids(voxels)
+        take = _sample(ex.size, limit, 3)
+        values = np.asarray(voxels["pred"])[take]
+        for code in codes:
+            keep = values == code
+            if not np.any(keep):
+                continue
+            ax.scatter(
+                ex[take][keep],
+                ey[take][keep],
+                s=1,
+                c=CLASS_COLORS[code],
+                linewidths=0,
+                rasterized=True,
+                label=CLASS_NAME[code],
+            )
+        _style_map(ax)
+        ax.set_title(title)
+        ax.legend(loc="upper right", fontsize=8, markerscale=6)
+    fig.suptitle("Classification before and after the final selection")
+    _save(fig, path)
+
+
 def _paired_objects(cloud, indices, predicted, objects, kind: str, path: Path) -> None:
     chosen = objects[objects["kind"] == kind]
     if chosen.empty:

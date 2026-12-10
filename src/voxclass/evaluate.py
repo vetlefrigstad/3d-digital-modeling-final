@@ -133,9 +133,39 @@ def _terrain_axes(x, y, size: float):
     return xmin, ymin, nx, ny
 
 
-def _terrain_rectangles(x, y, labels, cfg) -> tuple[pd.DataFrame, str]:
+def _box_gap_close(table: pd.DataFrame, exclude: pd.DataFrame, radius: float) -> np.ndarray:
+    """True when a candidate is within `radius` of a kept object, or the footprints overlap.
+
+    Distance is measured from the candidate centroid to the other footprint.
+    A gap between the two boxes would also reject a large neighbour whose
+    centroid is far away, and that emptied the 50–5000 m² building band.
+    """
+    if exclude is None or table.empty or exclude.empty:
+        return np.zeros(len(table), dtype=bool)
+    cx = table["centroid_x"].to_numpy(dtype=np.float64)
+    cy = table["centroid_y"].to_numpy(dtype=np.float64)
+    right = exclude[["xmin", "xmax", "ymin", "ymax"]].to_numpy(dtype=np.float64)
+    dx = np.maximum(0.0, np.maximum(right[None, :, 0] - cx[:, None], cx[:, None] - right[None, :, 1]))
+    dy = np.maximum(0.0, np.maximum(right[None, :, 2] - cy[:, None], cy[:, None] - right[None, :, 3]))
+    near = np.hypot(dx, dy).min(axis=1) < float(radius)
+    left = table[["xmin", "xmax", "ymin", "ymax"]].to_numpy(dtype=np.float64)
+    gap_x = np.maximum(0.0, np.maximum(right[None, :, 0] - left[:, None, 1], left[:, None, 0] - right[None, :, 1]))
+    gap_y = np.maximum(0.0, np.maximum(right[None, :, 2] - left[:, None, 3], left[:, None, 2] - right[None, :, 3]))
+    overlap = ((gap_x == 0.0) & (gap_y == 0.0)).any(axis=1)
+    return near | overlap
+
+
+def _drop_close(table: pd.DataFrame, exclude: pd.DataFrame | None, radius: float) -> tuple[pd.DataFrame, int]:
+    if exclude is None or table.empty:
+        return table, 0
+    close = _box_gap_close(table, exclude, radius)
+    return table.loc[~close].copy(), int(close.sum())
+
+
+def _terrain_rectangles(x, y, labels, cfg, seed: int | None = None, exclude: pd.DataFrame | None = None, exclude_radius_m: float = 30.0) -> tuple[pd.DataFrame, str]:
     size = float(cfg["evaluation"]["terrain_size_m"])
     n_objects = int(cfg["evaluation"]["n_objects"])
+    base_seed = int(cfg["evaluation"]["seed"] if seed is None else seed)
     xmin, ymin, nx, ny = _terrain_axes(x, y, size)
     if nx < 1 or ny < 1:
         return pd.DataFrame(), "tile smaller than one terrain rectangle"
@@ -156,17 +186,35 @@ def _terrain_rectangles(x, y, labels, cfg) -> tuple[pd.DataFrame, str]:
     ]
     note = ""
     keep = np.zeros(total.shape, dtype=bool)
+    ids = np.array([], dtype=np.int64)
     for min_fraction, min_density in stages:
         keep = (fraction >= min_fraction) & (density >= min_density) & (total > 0)
-        note = (
-            f"terrain fraction ≥ {min_fraction:.2f} and density ≥ {min_density:.0f} points/m² "
-            f"({int(keep.sum())} rectangles)"
-        )
-        if int(keep.sum()) >= n_objects:
+        ids = np.flatnonzero(keep)
+        if exclude is not None and ids.size:
+            boxes = pd.DataFrame(
+                {
+                    "centroid_x": xmin + (ids % nx + 0.5) * size,
+                    "centroid_y": ymin + (ids // nx + 0.5) * size,
+                    "xmin": xmin + (ids % nx) * size,
+                    "xmax": xmin + (ids % nx + 1) * size,
+                    "ymin": ymin + (ids // nx) * size,
+                    "ymax": ymin + (ids // nx + 1) * size,
+                }
+            )
+            ids = ids[~_box_gap_close(boxes, exclude, exclude_radius_m)]
+            note = (
+                f"terrain fraction ≥ {min_fraction:.2f} and density ≥ {min_density:.0f} points/m² "
+                f"({int(keep.sum())} rectangles, {ids.size} beyond {exclude_radius_m:.0f} m)"
+            )
+        else:
+            note = (
+                f"terrain fraction ≥ {min_fraction:.2f} and density ≥ {min_density:.0f} points/m² "
+                f"({int(keep.sum())} rectangles)"
+            )
+        if ids.size >= n_objects:
             break
-    if not np.any(keep):
+    if ids.size == 0:
         return pd.DataFrame(), note + "; none kept"
-    ids = np.flatnonzero(keep)
     if ids.size > n_objects:
         centres = np.column_stack(
             (
@@ -174,7 +222,7 @@ def _terrain_rectangles(x, y, labels, cfg) -> tuple[pd.DataFrame, str]:
                 ymin + (ids // nx + 0.5) * size,
             )
         )
-        ids = ids[_farthest(centres, n_objects, int(cfg["evaluation"]["seed"]) + 2)]
+        ids = ids[_farthest(centres, n_objects, base_seed + 2)]
     order = np.argsort(ids // nx * nx + ids % nx)
     # Sort by northing, then easting, for stable ids.
     centres_y = ymin + (ids // nx) * size
@@ -206,8 +254,19 @@ def _terrain_rectangles(x, y, labels, cfg) -> tuple[pd.DataFrame, str]:
     return pd.DataFrame(rows), note
 
 
-def select_objects(cloud: dict, cfg: dict) -> tuple[pd.DataFrame, dict]:
-    """Pick the evaluation objects. Coordinates in the table are absolute."""
+def select_objects(
+    cloud: dict,
+    cfg: dict,
+    seed: int | None = None,
+    exclude: pd.DataFrame | None = None,
+    exclude_radius_m: float = 30.0,
+) -> tuple[pd.DataFrame, dict]:
+    """Pick evaluation objects. Coordinates in the table are absolute.
+
+    `seed` replaces the config seed for this draw (buildings use `seed`, trees
+    `seed + 1`, terrain `seed + 2`). `exclude` drops any candidate whose
+    footprint is closer than `exclude_radius_m` to an already chosen object.
+    """
     raster = float(cfg["evaluation"]["raster_m"])
     origin = cloud["origin"]
     x = cloud["x"] + origin[0]
@@ -220,7 +279,7 @@ def select_objects(cloud: dict, cfg: dict) -> tuple[pd.DataFrame, dict]:
     nx = int(np.floor((xmax - xmin) / raster)) + 1
     ny = int(np.floor((ymax - ymin) / raster)) + 1
     n_objects = int(cfg["evaluation"]["n_objects"])
-    seed = int(cfg["evaluation"]["seed"])
+    seed = int(cfg["evaluation"]["seed"] if seed is None else seed)
     frames = []
     notes = {}
     specs = (
@@ -232,7 +291,10 @@ def select_objects(cloud: dict, cfg: dict) -> tuple[pd.DataFrame, dict]:
             x, y, labels, code, raster, xmin, ymin, nx, ny
         )
         table = _component_table(component, x, y, ix, iy, inside, code, labels, raster, xmin, ymin)
+        table, n_excluded = _drop_close(table, exclude, exclude_radius_m)
         chosen, note = _pick_area(table, bands, n_objects, kind_seed)
+        if exclude is not None:
+            note += f"; excluded {n_excluded} within {exclude_radius_m:.0f} m"
         notes[kind] = f"{n_components} components; {note}"
         log.info("Selected %d %s objects (%s)", len(chosen), kind, notes[kind])
         if chosen.empty:
@@ -243,7 +305,9 @@ def select_objects(cloud: dict, cfg: dict) -> tuple[pd.DataFrame, dict]:
         chosen["terrain_fraction"] = np.nan
         chosen["density"] = np.nan
         frames.append(chosen)
-    terrain, terrain_note = _terrain_rectangles(x, y, labels, cfg)
+    terrain, terrain_note = _terrain_rectangles(
+        x, y, labels, cfg, seed=seed, exclude=exclude, exclude_radius_m=exclude_radius_m
+    )
     notes["terrain"] = terrain_note
     log.info("Selected %d terrain objects (%s)", len(terrain), terrain_note)
     if not terrain.empty:

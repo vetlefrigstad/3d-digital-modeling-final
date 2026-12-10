@@ -20,14 +20,15 @@ from .classify import (
     majority_reference,
     name_clusters,
     reference_diagnostic,
+    smooth_labels,
     terrain_height_means,
     write_mapping,
 )
 from .config import bbox_from_cfg, feature_set_name, with_overrides
 from .evaluate import balanced_sample, metrics_frame, object_mask, score_predictions, select_objects
-from .features import SAVED_FEATURES, self_check, with_neighbour_eigen
+from .features import SAVED_FEATURES, add_echo_features, add_parent_eigen, self_check, with_neighbour_eigen
 from .figures import write_all_figures
-from .io import crop_points, load_points, write_classified_las
+from .io import attach_echo, crop_points, load_points, write_classified_las
 from .paths import resolve
 from .reporting import write_summary
 from .voxelize import octree_voxelize, voxelize
@@ -280,7 +281,26 @@ def run_case(
     features = with_neighbour_eigen(cloud, voxels) if cfg.get("features", {}).get("neighbour_eigen") else None
     if features is not None:
         cfg = with_overrides(cfg, features__neighbour_eigen=True)
+    if feature_set == "b+echo":
+        attach_echo(cloud, cfg)
+        features = add_echo_features(
+            voxels["features"] if features is None else features,
+            cloud["return_number"],
+            cloud["number_of_returns"],
+            voxels["inverse"],
+            voxels["count"],
+            voxels["valid"],
+        )
+    elif feature_set == "b+ms":
+        coarse = ensure_voxels(cloud, with_overrides(cfg, voxel__structure="grid"), 2.0, structure="grid")
+        features = add_parent_eigen(voxels["features"] if features is None else features, voxels, coarse, 2.0)
+        del coarse
     classified = classify_voxels(voxels, cfg, feature_set, features=features)
+    if bool(cfg.get("classify", {}).get("smooth", False)) and structure == "grid":
+        smoothed, n_changed = smooth_labels(voxels["pred"], voxels["centroid"], float(voxels["delta"]))
+        voxels["pred"] = smoothed
+        classified["point_pred"] = smoothed[voxels["inverse"]]
+        log.info("Smoothing reassigned %d voxels", n_changed)
     mask = object_mask(cloud, objects, cfg)
     if int(mask.sum()) == 0:
         raise RuntimeError("The evaluation objects contain no points.")

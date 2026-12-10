@@ -2,6 +2,8 @@
 
 Public repository: https://github.com/vetlefrigstad/3d-digital-modeling-final
 
+The configuration kept after the held-out check is 1.0 m voxels, k = 8, a 20 m relative-height radius and feature set b+echo. The sections before "Final round" describe the published baseline without echo features. Figures 01–12 and `results/classified.las` are that baseline.
+
 ## Data
 
 The tile is `32-1-510-215-63.las` (LAS 1.2, point format 3), central Trondheim, UTM zone 32N. This run used 21636394 points. Reference counts in the extra-bytes field `class`: {1: 1897509, 2: 9225420, 5: 7349616, 8: 3163849}.
@@ -209,3 +211,42 @@ Feature set c adds height above a DTM built from reference class 2, and mean ExG
 ## Reproducing the run
 
 `python main.py --config configs/default.yml` repeats the main classification. `python scripts/run_experiments.py` repeats E1, E2, E3, E4a, E5 and E4b. The voxel caches and the point cache are local and git-ignored. Gaussian mixture was not run.
+
+## Final round: tuning set and held-out test
+
+The 60 objects in `results/eval_objects.csv` are the test set and were not used to choose the configuration in this round. A tuning set of 20 buildings, 20 trees and 20 terrain rectangles was drawn with seed 7, the same size, purity and density rules, and farthest-point sampling. A candidate was dropped when its centroid lay within 30 m of a test footprint, or when the two footprints overlapped. The list is `results/tuning_objects.csv`. Selection notes: buildings 232 components; area 50–5000 m² (42 components); excluded 148 within 30 m; trees 654 components; area 5–200 m² (168 components); excluded 402 within 30 m; terrain terrain fraction ≥ 0.90 and density ≥ 20 points/m² (628 rectangles, 270 beyond 30 m).
+
+The final configuration is chosen on the tuning set by object-balanced macro-F1. A more complex variant replaces a simpler one only when the gain is at least 0.02. Set c stays out of the choice because it uses the reference height and ExG. Voxel size, k, the height radius and the earlier feature variants had already been chosen on the objects that are now the test set, so those published scores are somewhat optimistic. The numbers below were not used to pick those earlier settings. The test column is filled only for the published baseline and for the configuration this round keeps.
+
+`return_number` and `number_of_returns` both take values 1 through 6 (about 3.65 million points have more than one return, and about 1.99 million are not the last return). Set b+echo adds `multi_return_frac` and `nonlast_frac` to the geometric features. Naming is unchanged and still ignores the reference. Smoothing is one pass over the 26 occupied neighbours: a voxel changes class only when at least 14 of those neighbours agree on a different class. Multiscale adds the eight eigen features of the 2 m voxel that contains each 1 m voxel.
+
+The macro-F1 values in this table give every object the same weight (392 points were drawn from each test object; the tuning draw uses the same rule and seed 42).
+
+| variant | tuning macro-F1 | test macro-F1 |
+| --- | ---: | ---: |
+| baseline | 0.740 | 0.730 |
+| +echo | 0.761 | 0.754 |
+| +smoothing | 0.751 | — |
+| +echo+smoothing | 0.776 | — |
+| +multiscale | 0.739 | — |
+| E5_1.0_h20 | 0.740 | 0.730 |
+| E1_0.5_b | 0.526 | — |
+| E1_1.0_b | 0.725 | — |
+| E2_1.0_a | 0.623 | — |
+| E2_1.0_b | 0.725 | — |
+| E2_1.0_c | 0.735 | — |
+| E3_1.0_k4 | 0.553 | — |
+| E3_1.0_k8 | 0.725 | — |
+| E3_1.0_k12 | 0.382 | — |
+| E3_1.0_k16 | 0.219 | — |
+| E4a_1.0_b26 | 0.582 | — |
+| E5_1.0_h40 | 0.725 | — |
+| E1_2.0_b | 0.743 | — |
+| E5_1.0_h80 | 0.711 | — |
+| E4b_1.0_octree | 0.717 | — |
+
+The highest tuning score is +echo+smoothing at 0.776. The kept method is +echo because its tuning object-balanced macro-F1 (0.761) beats every simpler eligible variant by at least 0.02. On the test set, object-balanced macro-F1 is 0.754 and point-based macro-F1 is 0.547. The published baseline remains 1.0 m, k = 8, radius 20 m and set b, with test object-balanced macro-F1 0.730.
+
+Point-based macro-F1, which weights objects by how many points they contain: baseline tuning 0.605, baseline test 0.545; chosen tuning 0.622, chosen test 0.547.
+
+Figure `figures/13_before_after.png` shows the published baseline on the left and the kept configuration on the right. Figures 01–12 and `results/classified.las` are still that published baseline.

@@ -40,10 +40,14 @@ GEOMETRIC_FEATURES = EIGEN_FEATURES + [
     "h_rel",
 ]
 ALL_FEATURES = GEOMETRIC_FEATURES + ["hag", "exg"]
+ECHO_FEATURES = ["multi_return_frac", "nonlast_frac"]
+MULTISCALE_FEATURES = [f"ms_{name}" for name in EIGEN_FEATURES]
 FEATURE_SETS = {
     "a": list(EIGEN_FEATURES),
     "b": list(GEOMETRIC_FEATURES),
     "c": list(ALL_FEATURES),
+    "b+echo": list(GEOMETRIC_FEATURES) + ECHO_FEATURES,
+    "b+ms": list(GEOMETRIC_FEATURES) + MULTISCALE_FEATURES,
 }
 NAMING_FEATURES = [
     "linearity",
@@ -427,3 +431,53 @@ def with_neighbour_eigen(cloud: dict, voxels: dict) -> dict[str, np.ndarray]:
         features[name] = column
     log.info("Recomputed eigen features from each voxel plus its 26 neighbours")
     return features
+
+
+def add_echo_features(features: dict, return_number: np.ndarray, number_of_returns: np.ndarray, inverse: np.ndarray, count: np.ndarray, valid: np.ndarray) -> dict:
+    """Add sensor echo fractions. Naming still uses the geometric features only."""
+    inverse = np.asarray(inverse)
+    n_vox = int(np.asarray(count).size)
+    denom = np.maximum(np.asarray(count, dtype=np.float64), 1.0)
+    returns = np.asarray(number_of_returns)
+    multi = (returns > 1).astype(np.float64)
+    nonlast = (np.asarray(return_number) < returns).astype(np.float64)
+    out = dict(features)
+    valid = np.asarray(valid)
+    for name, weights in (("multi_return_frac", multi), ("nonlast_frac", nonlast)):
+        column = np.bincount(inverse, weights=weights, minlength=n_vox) / denom
+        column = np.asarray(column, dtype=np.float64)
+        column[~valid] = np.nan
+        out[name] = column
+    return out
+
+
+def _unshifted_parent_keys(centroids: np.ndarray, delta: float) -> np.ndarray:
+    """Cell index at `delta` metres, without the per-cloud shift. Local coordinates are >= 0."""
+    ix = np.floor(np.asarray(centroids[:, 0]) / float(delta)).astype(np.int64)
+    iy = np.floor(np.asarray(centroids[:, 1]) / float(delta)).astype(np.int64)
+    iz = np.floor(np.asarray(centroids[:, 2]) / float(delta)).astype(np.int64)
+    return ix + np.int64(20000) * (iy + np.int64(20000) * iz)
+
+
+def add_parent_eigen(features: dict, fine: dict, coarse: dict, parent_delta: float = 2.0) -> dict:
+    """Copy eigen features from the coarse voxel that contains each fine voxel."""
+    coarse_keys = _unshifted_parent_keys(coarse["centroid"], parent_delta)
+    fine_keys = _unshifted_parent_keys(fine["centroid"], parent_delta)
+    order = np.argsort(coarse_keys, kind="mergesort")
+    sorted_keys = coarse_keys[order]
+    pos = np.clip(np.searchsorted(sorted_keys, fine_keys), 0, sorted_keys.size - 1)
+    hit = sorted_keys[pos] == fine_keys
+    src = order[pos]
+    out = dict(features)
+    valid = np.asarray(fine["valid"])
+    for name in EIGEN_FEATURES:
+        column = np.full(fine_keys.shape[0], np.nan, dtype=np.float64)
+        column[hit] = np.asarray(coarse["features"][name], dtype=np.float64)[src[hit]]
+        column[~valid] = np.nan
+        out[f"ms_{name}"] = column
+    missing = int((~hit).sum())
+    if missing:
+        log.warning("%d fine voxels have no %.1f m parent", missing, parent_delta)
+    else:
+        log.info("Attached %.1f m eigen features to %d voxels", parent_delta, int(hit.sum()))
+    return out

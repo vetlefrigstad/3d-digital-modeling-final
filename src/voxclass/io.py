@@ -146,6 +146,40 @@ def load_cache(path) -> dict:
     return cloud
 
 
+def attach_echo(cloud: dict, cfg: dict | None = None) -> None:
+    """Add return_number and number_of_returns. The arrays are sensor fields, not the reference."""
+    if "return_number" in cloud and "number_of_returns" in cloud:
+        return
+    cache = resolve("data/echo.npz")
+    if cfg is not None:
+        cache = resolve(cfg["data"]["cache_path"]).with_name("echo.npz")
+    if cache.is_file():
+        with np.load(cache) as data:
+            return_number = np.array(data["return_number"])
+            number_of_returns = np.array(data["number_of_returns"])
+    else:
+        import laspy
+
+        las_path = cloud["info"]["path"] if cfg is None else str(resolve(cfg["data"]["las_path"]))
+        las = laspy.read(las_path)
+        return_number = np.asarray(las.return_number).astype(np.uint8)
+        number_of_returns = np.asarray(las.number_of_returns).astype(np.uint8)
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        temporary = cache.with_name(cache.name + ".partial.npz")
+        np.savez_compressed(temporary, return_number=return_number, number_of_returns=number_of_returns)
+        temporary.replace(cache)
+        del las
+    if return_number.size != cloud["x"].size:
+        raise RuntimeError("Echo fields do not match the point cache.")
+    cloud["return_number"] = return_number
+    cloud["number_of_returns"] = number_of_returns
+    log.info(
+        "Echo fields: %d multi-return points, %d not the last return",
+        int((number_of_returns > 1).sum()),
+        int((return_number < number_of_returns).sum()),
+    )
+
+
 def load_points(cfg: dict) -> dict:
     """Load the full tile, using data/points.npz when it still matches the LAS file."""
     las_path = resolve(cfg["data"]["las_path"])

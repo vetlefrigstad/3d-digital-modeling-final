@@ -32,6 +32,69 @@ CLASS_NAME = {
 }
 
 
+def smooth_labels(pred: np.ndarray, centroids: np.ndarray, delta: float, min_agree: int = 14) -> tuple[np.ndarray, int]:
+    """One 26-neighbour majority pass.
+
+    A voxel changes only when at least `min_agree` occupied neighbours share
+    one class and that class is not the voxel's own. Empty cells are absent
+    from `pred` and cast no vote.
+    """
+    pred = np.asarray(pred).copy()
+    ix = np.floor(np.asarray(centroids[:, 0]) / float(delta)).astype(np.int64)
+    iy = np.floor(np.asarray(centroids[:, 1]) / float(delta)).astype(np.int64)
+    iz = np.floor(np.asarray(centroids[:, 2]) / float(delta)).astype(np.int64)
+    ix -= int(ix.min())
+    iy -= int(iy.min())
+    iz -= int(iz.min())
+    nx = int(ix.max()) + 1
+    ny = int(iy.max()) + 1
+    keys = ix + np.int64(nx) * (iy + np.int64(ny) * iz)
+    order = np.argsort(keys, kind="mergesort")
+    sorted_keys = keys[order]
+    n = int(keys.size)
+    codes = np.array([CLASS_OTHER, CLASS_LOW, CLASS_TERRAIN, CLASS_BUILDING, CLASS_TREE], dtype=np.int16)
+    code_index = np.full(max(int(codes.max()), int(np.max(pred))) + 1, -1, dtype=np.int16)
+    for index, code in enumerate(codes):
+        code_index[int(code)] = index
+    votes = np.zeros((n, codes.size), dtype=np.uint8)
+    for dz in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dx == 0 and dy == 0 and dz == 0:
+                    continue
+                query = (ix + dx) + np.int64(nx) * ((iy + dy) + np.int64(ny) * (iz + dz))
+                pos = np.clip(np.searchsorted(sorted_keys, query), 0, n - 1)
+                hit = sorted_keys[pos] == query
+                src = order[pos]
+                cols = code_index[np.asarray(pred)[src]]
+                keep = hit & (cols >= 0)
+                np.add.at(votes, (np.flatnonzero(keep), cols[keep]), 1)
+    best = np.argmax(votes, axis=1)
+    agreed = votes[np.arange(n), best]
+    proposed = codes[best]
+    change = (agreed >= int(min_agree)) & (proposed != pred)
+    pred[change] = proposed[change]
+    return pred, int(change.sum())
+
+
+def _smooth_self_check() -> None:
+    """Fourteen agreeing neighbours can flip the centre. Thirteen cannot."""
+    coords = [(x, y, z) for z in range(3) for y in range(3) for x in range(3)]
+    centroids = np.array(coords, dtype=np.float64) + 0.5
+    centre = coords.index((1, 1, 1))
+    others = [index for index in range(len(coords)) if index != centre]
+    pred = np.full(len(coords), CLASS_TERRAIN, dtype=np.int16)
+    pred[others[:14]] = CLASS_BUILDING
+    smoothed, n_changed = smooth_labels(pred, centroids, 1.0, min_agree=14)
+    if smoothed[centre] != CLASS_BUILDING or n_changed < 1:
+        raise RuntimeError("Smoothing self-check failed to apply a 14-neighbour majority")
+    pred = np.full(len(coords), CLASS_TERRAIN, dtype=np.int16)
+    pred[others[:13]] = CLASS_BUILDING
+    smoothed, _n_changed = smooth_labels(pred, centroids, 1.0, min_agree=14)
+    if smoothed[centre] != CLASS_TERRAIN:
+        raise RuntimeError("Smoothing self-check flipped a voxel with fewer than 14 votes")
+
+
 def clustering_feature_names(feature_set: str) -> list[str]:
     try:
         return list(FEATURE_SETS[feature_set])

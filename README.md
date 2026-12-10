@@ -1,6 +1,6 @@
 # Voxel-based classification (TBA4256 final project)
 
-Classify an airborne laser-scanning tile into terrain, buildings and trees. The reported map uses 1.0 m voxels, k-means with k = 8, and a relative height taken over 20 m. Points are grouped into fixed-size voxels. Each voxel gets geometric features from its own covariance and from a horizontal neighbourhood. The groups are named afterwards from those geometric features, not from the reference labels. Every cluster is named terrain, building, tree, or low vegetation when that is clear.
+Classify an airborne laser-scanning tile into terrain, buildings and trees. The kept method uses 1.0 m voxels, k-means with k = 8, a relative height taken over 20 m, and two echo fractions from the sensor (`multi_return_frac`, `nonlast_frac`). Points are grouped into fixed-size voxels. Each voxel gets geometric features from its own covariance and from a horizontal neighbourhood. The groups are named afterwards from those geometric features, not from the reference labels. Every cluster is named terrain, building, tree, or low vegetation when that is clear.
 
 The reference comes from Assignment 1 and is used only to choose evaluation objects and to score the result.
 
@@ -45,7 +45,7 @@ python scripts/select_eval_objects.py
 python scripts/export_for_cloudcompare.py
 ```
 
-`main.py` voxelises the tile, classifies it, writes the scores and writes `results/classified.las`. `scripts/run_experiments.py` runs the comparisons below on the same 20 objects of each class (seed 42). The reported map is the geometric variant with the best macro-F1 on terrain, building and tree. A tie in E1 keeps 1.0 m. The chosen settings are written back to `configs/default.yml`. Set c is not eligible, because it uses the reference height and colour.
+`main.py` voxelises the tile, classifies it, writes the scores and writes `results/classified.las`. `scripts/run_experiments.py` runs the comparisons below. A tie in E1 keeps 1.0 m. Set c is not eligible, because it uses the reference height and colour. The kept method is the one selected by `scripts/run_final_round.py`.
 
 | Experiment | What changes |
 | ---------- | ------------ |
@@ -55,6 +55,8 @@ python scripts/export_for_cloudcompare.py
 | E4a | eigen features from the voxel plus its 26 neighbours, against voxel-only features |
 | E4b | octree against the fixed grid |
 | E5 | relative-height radius 20, 40 and 80 m |
+
+`python scripts/run_final_round.py` scores those variants again, plus echo features, one pass of 26-neighbour label smoothing, and eigen features taken from the 2 m parent voxel. It draws a separate tuning set (seed 7, at least 30 m from the original 60 objects) and chooses on that set. The original 60 objects are then a test set. Figures 01–12 and `results/classified.las` stay the published baseline without echo features. Figure 13 compares that baseline with the kept map.
 
 In CloudCompare, open `results/classified.las` and colour by `pred`. The fields are:
 
@@ -67,7 +69,7 @@ In CloudCompare, open `results/classified.las` and colour by `pred`. The fields 
 
 ## Parameters
 
-`configs/default.yml` is the run that the report uses: 1.0 m voxels, k = 8, feature set b, and a relative-height radius of 20 m.
+`configs/default.yml` is the kept run: 1.0 m voxels, k = 8, feature set b+echo, and a relative-height radius of 20 m on the robust minimum-z raster.
 
 Neighbourhood radii are in metres and do not change with the voxel size. Relative height is `z` minus the lowest `z` within `height_radius_m` (20 m). That minimum comes from a 1 m minimum-z raster. Before the minimum filter, a cell more than 1.5 m below the median of its finite 3×3 neighbours is replaced by that median, so scattered low outliers do not pull the ground down. Empty cells stay out of the minimum. A 1 m column under a roof has no returns, so it cannot see the ground. Z-range and the 3D/2D density ratio use a vertical cylinder of `cylinder_radius_m` (3 m). The sphere count is summed on 1 m bins.
 
@@ -83,7 +85,7 @@ Terrain rectangles must contain at least 90% reference terrain and at least 20 p
 
 ## Result
 
-The reported map uses 1.0 m voxels, k = 8, feature set b and a 20 m relative-height radius on the robust minimum-z raster. Object macro-F1 is 0.545 and object accuracy is 0.740. Building recall is 0.755. A balanced score that draws the same number of points from each object has macro-F1 0.730. E1 kept 1.0 m. E5 then chose 20 m over 40 m (macro-F1 0.522) and 80 m (0.517). E3 is best at k = 8. The 26-neighbour features (E4a) and the octree (E4b) did not beat the fixed 1.0 m grid. Set c reaches 0.561 and is not the main result, because it uses height above the reference terrain and ExG. The previous run, which could leave clusters as "other" and used a raw 40 m minimum, had object macro-F1 0.459.
+The kept map is 1.0 m voxels, k = 8, a 20 m radius on the robust minimum-z raster, and feature set b+echo. It was chosen on a tuning set of 20 objects per class (seed 7). On the original 60 test objects its object-balanced macro-F1 is 0.754, against 0.730 for the baseline without echo. Point-based macro-F1 on that test set is 0.547, against 0.545 for the baseline. Echo plus smoothing scored 0.776 on the tuning set, which is 0.015 above echo, so the simpler echo model is kept. Set c is not eligible. The baseline sections of `results/results_summary.md` still report the earlier point-based macro-F1 of 0.545. Those E1–E5 settings were chosen on the objects that are now the test set, so those older scores are somewhat optimistic.
 
 ## Credits
 

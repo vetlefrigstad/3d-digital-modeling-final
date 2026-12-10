@@ -28,9 +28,10 @@ def bbox_from_cfg(cfg: dict):
 
 
 def feature_set_name(cfg: dict) -> str:
-    name = str(cfg.get("features", {}).get("set", "b")).lower()
-    if name not in {"a", "b", "c"}:
-        raise ValueError(f"features.set must be a, b or c, got {name!r}")
+    name = str(cfg.get("features", {}).get("set", "b"))
+    allowed = {"a", "b", "c", "b+echo", "b+ms"}
+    if name not in allowed:
+        raise ValueError(f"features.set must be one of {sorted(allowed)}, got {name!r}")
     return name
 
 

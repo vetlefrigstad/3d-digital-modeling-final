@@ -1,0 +1,14 @@
+{
+  "seed": 7,
+  "exclude_radius_m": 30,
+  "notes": {
+    "building": "232 components; area 50\u20135000 m\u00b2 (42 components); excluded 148 within 30 m",
+    "tree": "654 components; area 5\u2013200 m\u00b2 (168 components); excluded 402 within 30 m",
+    "terrain": "terrain fraction \u2265 0.90 and density \u2265 20 points/m\u00b2 (628 rectangles, 270 beyond 30 m)"
+  },
+  "counts": {
+    "building": 20,
+    "tree": 20,
+    "terrain": 20
+  }
+}
