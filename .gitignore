@@ -1,0 +1,31 @@
+.mplconfig/
+.venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+.pytest_cache/
+
+# Point clouds and local caches. Do not commit survey data.
+data/
+*.las
+*.laz
+*.pcd
+*.bin
+*.ply
+*.npz
+
+# Agent brief. Not part of the program.
+FINAL_coding_agent_brief.md
+
+# Large generated files. Tables, the summary, mappings and figures are kept.
+results/*
+!results/results_summary.md
+!results/*.csv
+!results/*.json
+!results/mappings/
+!results/mappings/*.yml
+
+figures/*
+!figures/*.png
+
+configs/experiments/

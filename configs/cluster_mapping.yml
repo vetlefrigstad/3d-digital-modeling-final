@@ -1,0 +1,18 @@
+# The names are not fixed in this file. Every run writes its own mapping
+# under results/mappings/, because a new feature set produces new clusters.
+#
+# Naming uses only these geometric features, in every experiment:
+#   planarity, scattering, omnivariance, slope, h_rel, z_range, density_ratio
+# High and low are the two sides of the largest gap in the cluster means.
+# The reference class is not an input.
+#
+# Rules, first match wins:
+#   high scattering or omnivariance, and low planarity -> tree
+#   high planarity, high slope, high z-range -> building (wall)
+#   high planarity and high relative height -> building (roof)
+#   high planarity, low slope, low relative height -> terrain
+#   low relative height and moderate scattering -> low vegetation
+#   otherwise -> other
+#
+# Clustering can use a smaller or larger set (E2a, E2b, E2c). Height above
+# the reference DTM and ExG are never used to name a cluster.

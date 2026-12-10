@@ -1,0 +1,52 @@
+# Main classification. scripts/run_experiments.py may replace voxel.size
+# with the E1 winner. Paths are relative to the repository root.
+seed: 42
+
+data:
+  las_path: data/32-1-510-215-63.las
+  cache_path: data/points.npz
+  bbox: null
+
+voxel:
+  size: 1.0
+  min_points: 5
+  sizes_m: [0.5, 1.0, 2.0]
+
+neighbourhood:
+  raster_m: 1.0
+  height_radius_m: 40.0
+  cylinder_radius_m: 3.0
+
+features:
+  set: b
+
+classify:
+  k: 8
+  sample_size: 300000
+  n_init: 10
+  seed: 42
+
+ground:
+  grid_size: 1.0
+  ground_value: 2
+
+evaluation:
+  raster_m: 1.0
+  seed: 42
+  n_objects: 20
+  terrain_size_m: 10
+  terrain_min_fraction: 0.90
+  terrain_min_density: 20
+
+output:
+  results_dir: results
+  figures_dir: figures
+  classified_las: results/classified.las
+
+figures:
+  overview_sample: 200000
+  zoom_bbox:
+    xmin: 569100
+    xmax: 569220
+    ymin: 7034260
+    ymax: 7034380

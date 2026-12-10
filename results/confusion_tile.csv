@@ -1,0 +1,6 @@
+,pred_other,pred_low vegetation,pred_terrain,pred_building,pred_tree
+ref_other,0,0,0,0,0
+ref_low vegetation,227032,0,997414,419641,253422
+ref_terrain,833821,0,6127072,1775381,489146
+ref_building,1905873,0,944657,3614733,884353
+ref_tree,931828,0,2764,104391,2124866
